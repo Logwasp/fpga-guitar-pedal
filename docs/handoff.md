@@ -35,6 +35,7 @@ simulate with Icarus                                               copy .bit + r
 1. `git pull` before starting.
 2. Claude writes or changes the source in `rtl/`, `sim/`, and `constraints/`, and runs the simulations.
 3. Logan reviews the changes, then commits and pushes.
+4. After a lab test, `git pull` to get the lab PC's bitstream and reports. Then commit the recording from `reports/audio/` and push.
 
 **On the lab PC**
 1. Get the latest repo: `git pull` in a clone, or download the ZIP from GitHub if git is not available.
@@ -42,12 +43,13 @@ simulate with Icarus                                               copy .bit + r
 3. **Link, don't copy, sources if the lab setup allows it.** When adding files in Vivado, uncheck "Copy sources into project" so Vivado reads `rtl/*.v` and `constraints/*.xdc` straight from the repo. Then a `git pull` is all that's needed to pick up new code.
 4. If linking is not possible (for example, the lab PC wipes local files or blocks git), copy the repo files into the project each session. Treat those copies as read-only.
 5. **Do not edit Verilog in Vivado.** All source edits happen on the Mac so the repo stays the only copy that matters.
-6. After a build, copy the bitstream to `bitstreams/`, the reports to `reports/`, and the test recording to `reports/audio/` (see naming below), then commit and push, or upload them through the GitHub website.
+6. After a build, copy the bitstream to `bitstreams/` and the reports to `reports/` (see naming below), then commit and push, or upload them through the GitHub website.
 7. Bring errors back as the specific message and module name, not the whole log.
 
 **Build output names**
 - Bitstream: `bitstreams/stageN_<short-name>.bit`, for example `bitstreams/stage2_passthrough.bit`.
 - Reports: `reports/stageN_<short-name>_utilization.txt` and `reports/stageN_<short-name>_timing.txt`.
+- Lab recording (committed from the Mac): `reports/audio/stageN_<short-name>.wav`.
 
 ## Testing locations
 
@@ -57,6 +59,7 @@ simulate with Icarus                                               copy .bit + r
 | Home | Real guitar through the Scarlett (see Audio setup, home) | Real playing, feel, and final recordings |
 
 - Play the same reference clip every time so results are comparable between builds: `sim/clips/reference_clean.wav`, a clean DI recording made at home through the Scarlett.
+- The reference clip must be **44.1 kHz** and either **mono** or have the guitar on **both left and right**. The Scarlett normally records Input 2 on the right channel, but the design processes the left channel only. A right-only clip would reach the Pmod as silence on the channel the design uses.
 - Save short lab recordings of the Pmod output as `reports/audio/stageN_<short-name>.wav`.
 - A recorded clip does not replace the final real-guitar test at home. Every stage still gets one.
 - **Programming the board at home (to confirm):** Vivado does not run on macOS. Options are (a) program the board's flash in the lab so it loads the design at power-up, or (b) program the tracked `.bit` from the Mac with a tool such as openFPGALoader. Test one of these in Stage 1.
@@ -83,6 +86,7 @@ simulate with Icarus                                               copy .bit + r
 - Lab PC allows git, or at least downloading from and uploading to GitHub
 - Vivado on the lab PC can link sources from the repo folder
 - The Mac, Scarlett, and wired headphones can be brought to the lab
+- The Mac can connect to the Basys 3 and Scarlett at the same time, using an adapter or hub if needed.
 
 **Optional, only for stretch goals:** Wired USB mouse, VGA monitor and cable.
 
@@ -109,11 +113,13 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 ```
 
 - Turn Direct Monitor **off** and INST **off**.
+- Turn **software input monitoring off** in the recording app. Otherwise the recorded input plays back out of the Scarlett into the Pmod and creates a feedback loop.
+- Select the Scarlett as the Mac's **input and output** for the test (System Settings > Sound, or in the recording app).
 - Start the headphone knob and the Input 2 gain low, then raise them slowly.
 - Plug only one of the two TS plugs into Input 2. Leave the other unplugged.
 - Play the reference clip from the Mac and record the Pmod output on the Mac at the same time.
-- Listen on wired headphones plugged into the Mac.
-- Commit the recording as `reports/audio/stageN_<short-name>.wav`. Claude Code analyzes it for clipping, noise, level, and effect behavior.
+- Afterward, listen to the recording on wired headphones.
+- On the Mac, commit the recording as `reports/audio/stageN_<short-name>.wav`. Claude Code analyzes it for clipping, noise, level, and effect behavior.
 - If there is hum or buzz, try powering and programming the Basys 3 from the Mac with openFPGALoader. That puts the Mac, Scarlett, and board on one ground.
 
 ## Design decisions

@@ -13,6 +13,16 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-04: Reference clip format
+- **Decision:** `sim/clips/reference_clean.wav` must be 44.1 kHz and either mono or have the guitar on both left and right.
+- **Why:** The Scarlett normally records Input 2 on the right channel, but the design processes the left channel only. A right-only clip would reach the design as silence. 44.1 kHz matches the design's sample rate.
+- **Replaces:** No format was set before.
+
+### 2026-11-04: Commit lab recordings from the Mac
+- **Decision:** The lab PC commits only the bitstream and reports. The Mac records the Pmod output, then pulls the lab PC's outputs, commits the recording to `reports/audio/stageN_<short-name>.wav`, and pushes. Short lab recordings are allowed in the repo alongside bitstreams and text reports.
+- **Why:** The recording is made on the Mac, so committing it there avoids moving it to the lab PC. Pulling first avoids conflicts with the lab PC's push.
+- **Replaces:** The earlier step where the lab PC committed the recording along with the bitstream and reports.
+
 ### 2026-11-04: Lab test setup records the Pmod output on the Mac
 - **Decision:** In the lab, the Mac plays the reference clip (`sim/clips/reference_clean.wav`) through the Scarlett headphone out into the Pmod line in. The Pmod line out returns through a 3.5mm stereo to dual 1/4" TS cable (one TS plug only) into Scarlett Input 2 and is recorded on the Mac. Direct Monitor and INST are off. Logan listens on wired headphones and commits short recordings as `reports/audio/stageN_<short-name>.wav` for Claude Code to analyze for clipping, noise, level, and effect behavior. If there is hum or buzz, power and program the Basys 3 from the Mac with openFPGALoader. A real-guitar test at home is still required for each stage.
 - **Why:** Recording the output gives Claude evidence it can measure, since it cannot hear the board. The same input every time makes builds comparable.

@@ -22,7 +22,7 @@ Honors project: an AI-built guitar pedal on a Basys 3 FPGA with a Digilent Pmod 
 - Synchronize every signal that crosses between the audio, VGA, and 100 MHz clock domains.
 - Ramp setting changes over a few milliseconds to avoid clicks.
 - Constraints go in `constraints/` as `.xdc` files.
-- Generated Vivado files never go in the repo. Only `bitstreams/*.bit` and the text reports in `reports/` are committed build outputs.
+- Generated Vivado files never go in the repo. Only `bitstreams/*.bit`, the text reports in `reports/`, and the short lab recordings in `reports/audio/` are committed build and test outputs.
 
 ## Recording results
 
@@ -50,6 +50,8 @@ iverilog -g2012 -Wall -o sim/build/all.vvp rtl/*.v
 ## Audio files
 
 - Reference clip: `sim/clips/reference_clean.wav`. It is the same clip for every lab test. Do not change or replace it without logging a decision.
+- The reference clip must be 44.1 kHz and either mono or have the guitar on both left and right. The Scarlett normally records Input 2 on the right channel, but the design processes the left channel only. Check the clip's sample rate and channels before using it.
+- In lab recordings, the Pmod output comes in on Scarlett Input 2, so it is normally on the right channel. Analyze that channel.
 - Lab recordings of the Pmod output: `reports/audio/stageN_<short-name>.wav`. Keep them short, a few seconds to about 30 seconds.
 - When Logan commits a recording, analyze it and compare it to the reference clip for clipping, noise floor and hum, level, and effect behavior. Report numbers, not just impressions, and log results in `docs/report-notes.md` when relevant.
 - A good lab recording is not a hardware pass. Each stage also needs Logan's real-guitar test at home.
@@ -63,6 +65,7 @@ iverilog -g2012 -Wall -o sim/build/all.vvp rtl/*.v
 - Build outputs from the lab use these names:
   - `bitstreams/stageN_<short-name>.bit`
   - `reports/stageN_<short-name>_utilization.txt` and `reports/stageN_<short-name>_timing.txt`
+  - `reports/audio/stageN_<short-name>.wav` (lab recording, committed from the Mac after pulling the lab PC's outputs)
 - On the lab PC, Vivado links to the repo's `rtl/` and `constraints/` files instead of copying them, if the lab allows it. Verilog is only edited on the Mac.
 
 ## Folders
