@@ -1,0 +1,47 @@
+# ---- Vivado project (local build folder, never committed) ----
+vivado/
+*.xpr
+*.cache/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+*.gen/
+*.srcs/
+.Xil/
+
+# ---- Vivado logs and temp files ----
+*.jou
+*.log
+*.str
+*.backup.*
+webtalk*
+usage_statistics_webtalk.*
+vivado_pid*
+
+# ---- Vivado build outputs ----
+*.dcp
+*.rpt
+!reports/*.rpt
+*.pb
+*.wdb
+*.bin
+*.mcs
+*.prm
+*.ltx
+*.bit
+# Keep tested bitstreams
+!bitstreams/*.bit
+
+# ---- Simulation (Icarus Verilog) ----
+sim/build/
+*.vvp
+*.vcd
+*.fst
+
+# ---- OS and editor files ----
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.vscode/

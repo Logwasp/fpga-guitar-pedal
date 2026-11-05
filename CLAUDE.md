@@ -1,0 +1,71 @@
+# FPGA Guitar Pedal
+
+Honors project: an AI-built guitar pedal on a Basys 3 FPGA with a Digilent Pmod I2S2. Due Dec 9, 2026.
+
+`docs/handoff.md` is the source of truth for goals, hardware, design decisions, build order, and schedule. Read it at the start of every session.
+
+## Roles
+
+- **Claude** runs on Logan's Mac. It writes Verilog, constraints, and test benches, and runs simulations with Icarus Verilog.
+- **Logan** builds in Vivado on a lab PC, programs the board, tests it, and reports results.
+- Claude cannot run Vivado, program the board, or hear the output. Never claim something works on hardware until Logan confirms it.
+
+## Project rules
+
+- Work on the current stage only (see "Build order" and "Current status" in the handoff). Do not start the next stage until Logan confirms the current one works on the board.
+- Do not write Verilog unless the current task asks for it.
+- Plain Verilog (Verilog-2001) that Vivado synthesizes. No SystemVerilog in `rtl/`.
+- One module per file. The file name matches the module name: `rtl/i2s_rx.v` holds `module i2s_rx`.
+- Every module in `rtl/` gets a self-checking test bench at `sim/tb_<module>.v`. It prints `PASS` or `FAIL` and ends with `$finish`.
+- A module is ready for Logan only after its test bench passes.
+- The board clock is 100 MHz. Respect the per-sample budget, BRAM, and DSP limits in the handoff.
+- Synchronize every signal that crosses between the audio, VGA, and 100 MHz clock domains.
+- Ramp setting changes over a few milliseconds to avoid clicks.
+- Constraints go in `constraints/` as `.xdc` files.
+- Generated Vivado files never go in the repo. Only `bitstreams/*.bit` and the text reports in `reports/` are committed build outputs.
+
+## Recording results
+
+- `docs/decisions.md`: add a dated entry whenever a design or workflow decision is made or changed, and update the handoff to match.
+- `docs/report-notes.md`: log evidence for the final report as it happens: modules done with little help, multi-round debugging, hardware-only bugs, places Logan corrected the AI, and goals not met. Be honest about failures; they are useful evidence.
+
+## Test commands (Mac)
+
+Simulation outputs go in `sim/build/`, which git ignores.
+
+```sh
+# Simulate one module (replace <module> and list any submodules it needs)
+mkdir -p sim/build
+iverilog -g2012 -Wall -o sim/build/tb_<module>.vvp sim/tb_<module>.v rtl/<module>.v
+vvp sim/build/tb_<module>.vvp
+
+# Compile-check all RTL together
+iverilog -g2012 -Wall -o sim/build/all.vvp rtl/*.v
+```
+
+- Use `-g2012` so test benches can use newer features. The RTL itself stays Verilog-2001.
+- Test benches may write waveforms to `sim/build/*.vcd` for debugging.
+- Icarus does not catch every Vivado synthesis problem. Mention any risk (inferred latches, BRAM/DSP inference, timing) when handing a module to Logan.
+
+## Git workflow
+
+- Remote: `https://github.com/Logwasp/fpga-guitar-pedal.git`, branch `main`.
+- `git pull` at the start of every session. Logan may have pushed bitstreams or reports from the lab.
+- Show Logan the changes (`git status` and `git diff`) and get approval before every commit. Never push without being asked.
+- Commit messages start with the stage, for example `Stage 2: add i2s_rx and test bench`.
+- Build outputs from the lab use these names:
+  - `bitstreams/stageN_<short-name>.bit`
+  - `reports/stageN_<short-name>_utilization.txt` and `reports/stageN_<short-name>_timing.txt`
+- On the lab PC, Vivado links to the repo's `rtl/` and `constraints/` files instead of copying them, if the lab allows it. Verilog is only edited on the Mac.
+
+## Folders
+
+| Folder | Contents |
+|---|---|
+| `rtl/` | Synthesizable Verilog modules |
+| `sim/` | Test benches (`tb_<module>.v`); `sim/build/` is ignored |
+| `constraints/` | Basys 3 `.xdc` files |
+| `scripts/` | Helper scripts (simulation, Vivado Tcl) |
+| `docs/` | Handoff, decisions log, report notes |
+| `reports/` | Utilization and timing reports copied from Vivado |
+| `bitstreams/` | Built `.bit` files, one per tested stage |

@@ -1,0 +1,39 @@
+# Decisions Log
+
+Newest entries at the top. Each entry records what was decided, why, and what it replaces, if anything. Update `docs/handoff.md` to match.
+
+## Template
+
+```markdown
+### YYYY-MM-DD: <short title>
+- **Decision:**
+- **Why:**
+- **Replaces:**
+```
+
+---
+
+### 2026-11-04: Two-computer workflow through GitHub
+- **Decision:** Claude Code runs on the Mac and writes and simulates the code. Logan builds in Vivado on a lab PC. GitHub moves files between them. Vivado links to the repo's source files instead of copying them, if the lab allows it. Verilog is only edited on the Mac.
+- **Why:** Vivado is not available on macOS, and keeping one copy of the source avoids mismatched versions.
+- **Replaces:** Separate chats in a Claude Project.
+
+### 2026-11-04: Track bitstreams, ignore other Vivado output
+- **Decision:** Commit `bitstreams/*.bit` and text reports. Ignore the Vivado project and all other generated files.
+- **Why:** Bitstreams let the board be reprogrammed away from the lab and show the history of each tested stage. The rest can be rebuilt from source.
+- **Replaces:** None.
+
+### 2026-11-04: Test locations
+- **Decision:** Test with a recorded guitar clip in the lab and with a real guitar through the Scarlett at home.
+- **Why:** The full guitar setup is at home. A recorded clip allows quick checks right after a build.
+- **Replaces:** None.
+
+### 2026-11-04: Simulate with Icarus Verilog
+- **Decision:** Use Icarus Verilog (`iverilog`, `vvp`) on the Mac for all test benches.
+- **Why:** It is already installed and works without Vivado.
+- **Replaces:** None.
+
+### 2026-11-04: Initial design decisions
+- **Decision:** Verilog in Vivado. 44.1 kHz, 24-bit audio. Process the left channel only and copy it to both outputs. Fixed effect order with a bypass for each effect. Switches turn effects on and off, and an optional mouse adjusts values. VGA waveform uses small dual-port RAM buffers.
+- **Why:** See `docs/handoff.md`, "Design decisions".
+- **Replaces:** None.
