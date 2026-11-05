@@ -13,6 +13,11 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-04: Lab test setup records the Pmod output on the Mac
+- **Decision:** In the lab, the Mac plays the reference clip (`sim/clips/reference_clean.wav`) through the Scarlett headphone out into the Pmod line in. The Pmod line out returns through a 3.5mm stereo to dual 1/4" TS cable (one TS plug only) into Scarlett Input 2 and is recorded on the Mac. Direct Monitor and INST are off. Logan listens on wired headphones and commits short recordings as `reports/audio/stageN_<short-name>.wav` for Claude Code to analyze for clipping, noise, level, and effect behavior. If there is hum or buzz, power and program the Basys 3 from the Mac with openFPGALoader. A real-guitar test at home is still required for each stage.
+- **Why:** Recording the output gives Claude evidence it can measure, since it cannot hear the board. The same input every time makes builds comparable.
+- **Replaces:** The earlier lab setup in "Test locations" below, where a laptop or phone played the clip into the Pmod and the output went to a speaker or headphones with nothing recorded.
+
 ### 2026-11-04: Two-computer workflow through GitHub
 - **Decision:** Claude Code runs on the Mac and writes and simulates the code. Logan builds in Vivado on a lab PC. GitHub moves files between them. Vivado links to the repo's source files instead of copying them, if the lab allows it. Verilog is only edited on the Mac.
 - **Why:** Vivado is not available on macOS, and keeping one copy of the source avoids mismatched versions.

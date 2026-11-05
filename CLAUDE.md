@@ -47,6 +47,13 @@ iverilog -g2012 -Wall -o sim/build/all.vvp rtl/*.v
 - Test benches may write waveforms to `sim/build/*.vcd` for debugging.
 - Icarus does not catch every Vivado synthesis problem. Mention any risk (inferred latches, BRAM/DSP inference, timing) when handing a module to Logan.
 
+## Audio files
+
+- Reference clip: `sim/clips/reference_clean.wav`. It is the same clip for every lab test. Do not change or replace it without logging a decision.
+- Lab recordings of the Pmod output: `reports/audio/stageN_<short-name>.wav`. Keep them short, a few seconds to about 30 seconds.
+- When Logan commits a recording, analyze it and compare it to the reference clip for clipping, noise floor and hum, level, and effect behavior. Report numbers, not just impressions, and log results in `docs/report-notes.md` when relevant.
+- A good lab recording is not a hardware pass. Each stage also needs Logan's real-guitar test at home.
+
 ## Git workflow
 
 - Remote: `https://github.com/Logwasp/fpga-guitar-pedal.git`, branch `main`.
@@ -64,8 +71,10 @@ iverilog -g2012 -Wall -o sim/build/all.vvp rtl/*.v
 |---|---|
 | `rtl/` | Synthesizable Verilog modules |
 | `sim/` | Test benches (`tb_<module>.v`); `sim/build/` is ignored |
+| `sim/clips/` | Reference audio clip (`reference_clean.wav`) |
 | `constraints/` | Basys 3 `.xdc` files |
 | `scripts/` | Helper scripts (simulation, Vivado Tcl) |
 | `docs/` | Handoff, decisions log, report notes |
 | `reports/` | Utilization and timing reports copied from Vivado |
+| `reports/audio/` | Lab recordings of the Pmod output (`stageN_<short-name>.wav`) |
 | `bitstreams/` | Built `.bit` files, one per tested stage |
