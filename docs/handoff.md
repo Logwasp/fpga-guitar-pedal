@@ -88,7 +88,7 @@ Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder.
 - The reference clip must be **44.1 kHz** and either **mono** or have the guitar on **both left and right**. The Scarlett normally records Input 2 on the right channel, but the design processes the left channel only. A right-only clip would reach the Pmod as silence on the channel the design uses.
 - Save short lab recordings of the Pmod output as `reports/audio/stageN_<short-name>.wav`.
 - A recorded clip does not replace the final real-guitar test at home. Every stage still gets one.
-- **Programming the board at home (to confirm):** Vivado does not run on macOS. Options are (a) program the board's flash in the lab so it loads the design at power-up, or (b) program the tracked `.bit` from the Mac with a tool such as openFPGALoader. Test one of these in Stage 1.
+- **Programming the board at home:** Vivado does not run on macOS, so program the board's flash in the lab (Lab steps, step 5) with JP1 set to QSPI. The board then loads the design at power-up. Confirmed working in Stage 1. openFPGALoader from the Mac is untested and only a fallback.
 
 ## Hardware
 
@@ -229,6 +229,7 @@ Record these in `docs/report-notes.md` throughout the project:
 
 - Project planning is complete.
 - Repo structure, `CLAUDE.md`, and docs are set up.
-- **Stage 1 (Setup), in progress:** `rtl/top.v` (LED test), `constraints/basys3.xdc`, `sim/tb_top.v`, and the Vivado scripts are written. `tb_top` passes in Icarus. Waiting on Logan's lab build and board test.
-- Stage 1 board test: `led[14:0]` follow `sw[14:0]`, `led[15]` blinks at about 1 Hz, and holding btnC stops the blink with `led[15]` off. Also test one way to program the board at home (see Testing locations).
-- Next step: build `stage1_led_test` in the lab with `scripts/build_stage.tcl` and report the result.
+- **Stage 1 (Setup), board test passed (Nov 8, 2026):** `rtl/top.v` (LED test), `constraints/basys3.xdc`, `sim/tb_top.v`, and the Vivado scripts. Built in the lab as `stage1_led_test` with both scripts as written. Timing met (WNS +5.627 ns, WHS +0.159 ns). On the board, `led[14:0]` follow `sw[14:0]`, `led[15]` blinks at about 1 Hz, and holding btnC stops the blink.
+- **Stage 1 home programming:** flash programming works. `vivado/stage1_led_test.mcs` was written to the flash in the lab, and the board loaded the design at power-up with JP1 on QSPI.
+- **Stage 1 is complete.**
+- Next step: Stage 2 (audio passthrough), once Logan gives the go-ahead.

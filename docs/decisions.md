@@ -13,6 +13,11 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-08: Program the board's flash for home testing
+- **Decision:** For tests at home, write the stage's `.mcs` to the Basys 3 Quad-SPI flash in the lab and set JP1 to QSPI. openFPGALoader from the Mac stays an untested fallback.
+- **Why:** Flash programming worked in Stage 1, and the board then needs no computer to load the design.
+- **Replaces:** The open choice between flash and openFPGALoader in "Testing locations".
+
 ### 2026-11-08: Vivado project and builds come from Tcl scripts
 - **Decision:** `scripts/create_project.tcl` creates the project in `vivado/` and links the repo's sources. `scripts/build_stage.tcl <stage>` runs the full build and writes the bitstream and reports with the handoff's names. The constraints set SPI x4 flash configuration, and the build also writes a `.mcs` flash image to `vivado/` (not committed). Steps are in the handoff under "Lab steps".
 - **Why:** The same steps every time, no manual file copying, and output names that always match the handoff. The flash image lets the board load the design at power-up for home testing.
