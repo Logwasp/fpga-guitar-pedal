@@ -1,6 +1,6 @@
 # FPGA Guitar Pedal: Project Handoff
 
-Last updated: Nov 4, 2026. Due: Dec 9, 2026.
+Last updated: Nov 8, 2026. Due: Dec 9, 2026.
 
 Use this as the source of truth for every build session. Update it when a decision changes, and log the change in `docs/decisions.md`.
 
@@ -50,6 +50,32 @@ simulate with Icarus                                               copy .bit + r
 - Bitstream: `bitstreams/stageN_<short-name>.bit`, for example `bitstreams/stage2_passthrough.bit`.
 - Reports: `reports/stageN_<short-name>_utilization.txt` and `reports/stageN_<short-name>_timing.txt`.
 - Lab recording (committed from the Mac): `reports/audio/stageN_<short-name>.wav`.
+
+## Lab steps (Vivado scripts)
+
+Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder. Use forward slashes in paths, even on Windows.
+
+1. `git pull` (or download the ZIP) to get the latest repo.
+2. **Create the project** (first time, or to start fresh):
+   ```tcl
+   cd C:/path/to/fpga-guitar-pedal
+   source scripts/create_project.tcl
+   ```
+   This makes `vivado/pedal.xpr` for the xc7a35tcpg236-1 part and links `rtl/*.v` and `constraints/*.xdc` without copying them. Re-running it deletes and recreates the project.
+3. **Build a stage:**
+   ```tcl
+   set argv stage1_led_test
+   source scripts/build_stage.tcl
+   ```
+   Or from a terminal: `vivado -mode batch -source scripts/build_stage.tcl -tclargs stage1_led_test`. The script links any new `rtl/` or `constraints/` files, runs synthesis, implementation, and bitstream, then writes:
+   - `bitstreams/<stage>.bit`
+   - `reports/<stage>_utilization.txt` and `reports/<stage>_timing.txt`
+   - `vivado/<stage>.mcs` (flash image, not committed)
+
+   It prints WNS and WHS at the end. If either is negative, report it before testing.
+4. **Program the board (temporary):** Open Hardware Manager > Open Target > Auto Connect > Program Device, and pick `bitstreams/<stage>.bit`. The design is lost at power-off.
+5. **Program the flash (loads at power-up):** In Hardware Manager, right-click the device > Add Configuration Memory Device. Pick the flash part printed on the board's flash chip (Basys 3 boards use a 32 Mbit Quad-SPI part, such as `s25fl032p` or `mx25l3233f`). Program it with `vivado/<stage>.mcs`. Set jumper JP1 to QSPI, then power-cycle.
+6. Commit and push the `.bit` and the two reports, or upload them through GitHub.
 
 ## Testing locations
 
@@ -203,5 +229,6 @@ Record these in `docs/report-notes.md` throughout the project:
 
 - Project planning is complete.
 - Repo structure, `CLAUDE.md`, and docs are set up.
-- No Verilog has been written yet.
-- Next step: order the parts, confirm the checklist above, and start Stage 1 in a new session.
+- **Stage 1 (Setup), in progress:** `rtl/top.v` (LED test), `constraints/basys3.xdc`, `sim/tb_top.v`, and the Vivado scripts are written. `tb_top` passes in Icarus. Waiting on Logan's lab build and board test.
+- Stage 1 board test: `led[14:0]` follow `sw[14:0]`, `led[15]` blinks at about 1 Hz, and holding btnC stops the blink with `led[15]` off. Also test one way to program the board at home (see Testing locations).
+- Next step: build `stage1_led_test` in the lab with `scripts/build_stage.tcl` and report the result.

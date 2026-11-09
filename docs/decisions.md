@@ -13,6 +13,16 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-08: Vivado project and builds come from Tcl scripts
+- **Decision:** `scripts/create_project.tcl` creates the project in `vivado/` and links the repo's sources. `scripts/build_stage.tcl <stage>` runs the full build and writes the bitstream and reports with the handoff's names. The constraints set SPI x4 flash configuration, and the build also writes a `.mcs` flash image to `vivado/` (not committed). Steps are in the handoff under "Lab steps".
+- **Why:** The same steps every time, no manual file copying, and output names that always match the handoff. The flash image lets the board load the design at power-up for home testing.
+- **Replaces:** Creating the project and copying outputs by hand in the Vivado GUI.
+
+### 2026-11-08: Synchronize button inputs before use
+- **Decision:** Buttons pass through a two-flip-flop synchronizer before they drive logic. In Stage 1, btnC is synchronized and then used as a synchronous reset for the blink counter.
+- **Why:** Buttons are asynchronous to the 100 MHz clock. CLAUDE.md requires synchronizing signals that cross clock domains.
+- **Replaces:** None.
+
 ### 2026-11-04: Reference clip format
 - **Decision:** `sim/clips/reference_clean.wav` must be 44.1 kHz and either mono or have the guitar on both left and right.
 - **Why:** The Scarlett normally records Input 2 on the right channel, but the design processes the left channel only. A right-only clip would reach the design as silence. 44.1 kHz matches the design's sample rate.
