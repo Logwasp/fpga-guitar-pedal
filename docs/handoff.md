@@ -1,6 +1,6 @@
 # FPGA Guitar Pedal: Project Handoff
 
-Last updated: Nov 8, 2026. Due: Dec 9, 2026.
+Last updated: Nov 12, 2026. Due: Dec 9, 2026.
 
 Use this as the source of truth for every build session. Update it when a decision changes, and log the change in `docs/decisions.md`.
 
@@ -77,6 +77,23 @@ Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder.
 5. **Program the flash (loads at power-up):** In Hardware Manager, right-click the device > Add Configuration Memory Device. Pick the flash part printed on the board's flash chip (Basys 3 boards use a 32 Mbit Quad-SPI part, such as `s25fl032p` or `mx25l3233f`). Program it with `vivado/<stage>.mcs`. Set jumper JP1 to QSPI, then power-cycle.
 6. Commit and push the `.bit` and the two reports, or upload them through GitHub.
 
+### Stage 2 lab test (`stage2_passthrough`)
+
+- The lab steps above are unchanged. Use `set argv stage2_passthrough`.
+  - If the project already exists, `build_stage.tcl` links the new `rtl/` files on its own.
+  - Re-running `create_project.tcl` also works.
+  - `sim/models/` is for Icarus only and must not be added to the Vivado project.
+- Set up the Pmod first: jumper on SLV, plugged into JA, board off while you do it (see "Plugging in the Pmod I2S2").
+- Start with **all switches down**. Check that led[0] is on.
+- Then follow "Audio setup (lab, reference clip)":
+  - The meter (led[15:8]) should move with the clip.
+  - The recording should sound like the clip, at a level set by the Scarlett knobs.
+- Record about 20-30 s with all switches down. Save it as `reports/audio/stage2_passthrough.wav`.
+- Then try the switches by ear:
+  - sw[1:0] should make it louder in steps.
+  - +12 and +18 dB should light led[2] on loud notes and sound distorted.
+  - sw[2] should keep the loudest peaks from clipping and light led[1].
+
 ## Testing locations
 
 | Where | Input | Purpose |
@@ -125,12 +142,19 @@ Scarlett headphone out -> 1/4" TRS to 3.5mm cable -> Pmod line in
 Pmod line out -> 3.5mm cable -> Speaker
 ```
 
-- Plug the Pmod into port JA.
+- Plug the Pmod into port JA (see "Plugging in the Pmod I2S2" below).
 - Turn Direct Monitor on.
 - Keep the Scarlett connected to a laptop for USB power. Focusrite does not list this model as supporting standalone mode.
 - Do not use a TS cable from the Scarlett's headphone output, because it shorts the right channel to ground.
 - Use the headphone output, not the rear line outputs.
 - Start the headphone knob at zero and raise it slowly. The headphone output can reach about 5 V peak-to-peak, and the Pmod's exact input limit is not yet confirmed.
+
+## Plugging in the Pmod I2S2
+
+1. Power the Basys 3 **off**.
+2. Set the Pmod's MST/SLV jumper to **SLV** (slave). The FPGA drives the ADC's LRCK and SCLK. In MST mode the ADC would drive the same pins.
+3. Plug the Pmod into **JA** so that the Pmod's pin 1 lands on JA pin 1. Both are marked on the silkscreen. Check that the Pmod's VCC and GND pins (5-6 and 11-12) land on the header's VCC and GND. The Pmod's top row (pins 1-4) is the D/A (line out jack) and its bottom row (pins 7-10) is the A/D (line in jack). Check the jack labels on the Pmod.
+4. Then power on and program.
 
 ## Audio setup (lab, reference clip)
 
@@ -160,6 +184,32 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 - **Display:** The VGA waveform uses small dual-port RAM buffers rather than a full framebuffer.
 - **Mouse goal:** An XY pad is the realistic target. A basic control panel is a bonus.
 - **Fallback:** Keep the switches working as a backup for the mouse.
+- **Clocks (Stage 2):**
+  - An MMCM makes MCLK = 22.579206 MHz from the 100 MHz board clock. SCLK = MCLK/8 and LRCK = MCLK/512, so Fs = 44,100.011 Hz.
+  - MCLK leaves the chip through ODDRs.
+  - The I2S logic runs on MCLK and the processing runs on 100 MHz. Samples cross between them through `cdc_sample`.
+  - The fixed delay through the chain is one frame (22.7 µs).
+  - The I2S timing comes from the CS5343 and CS4344 datasheets. See `docs/decisions.md`, "I2S timing spec".
+
+## Controls and LEDs
+
+Current as of Stage 2. Start every test with **all switches down** (bit-exact passthrough).
+
+| Control | Function |
+|---|---|
+| sw[1:0] | Input gain: `00` 0 dB (bypass), `01` +6 dB, `10` +12 dB, `11` +18 dB. Ramps over about 7 ms. |
+| sw[2] | Output limiter on (−1 dBFS ceiling). Off = bit-exact. |
+| sw[15:3] | Unused. **Free for Stage 3.** |
+| btnC | Reset the audio path. Output is silent for a moment, then passthrough resumes. |
+| btnU, btnL, btnR, btnD | Unused (not in the XDC yet). Free for Stage 3. |
+
+| LED | Meaning |
+|---|---|
+| led[0] | MMCM locked (should be on steadily). |
+| led[1] | Limiter is reducing gain (held on at least 100 ms). |
+| led[2] | Input gain saturated, i.e. clipping at full scale (held on at least 100 ms). |
+| led[7:3] | Off. Free for Stage 3. |
+| led[15:8] | Input level meter (before gain): led[8] −42 dBFS, led[9] −36, led[10] −30, led[11] −24, led[12] −18, led[13] −12, led[14] −6, led[15] −1 (near clipping). Updates every 46 ms. |
 
 Planned signal chain:
 
@@ -234,4 +284,13 @@ Record these in `docs/report-notes.md` throughout the project:
 - **Stage 1 home programming:** flash programming works. `vivado/stage1_led_test.mcs` was written to the flash in the lab, and the board loaded the design at power-up with JP1 on QSPI.
 - **Stage 1 is complete.**
 - **Reference clip recorded (Nov 12, 2026):** `sim/clips/reference_clean.wav`, dry guitar into Scarlett Input 2 (INST on), mono GarageBand track exported as WAVE. Format: 44.1 kHz, 24-bit, 2 channels (left and right identical), 20.80 s. Peak -0.10 dBFS with no clipped samples. Overall RMS -21.7 dBFS. Silent first second: noise floor -60.6 dBFS RMS, 60 Hz hum -78.1 dBFS, 120 Hz -95.7 dBFS (at the background level). Playing starts at about 2.1 s.
-- Next step: Stage 2 (audio passthrough), once Logan gives the go-ahead.
+- **Stage 2 (Audio passthrough), simulated, ready for the lab (Nov 12, 2026):**
+  - Modules: `clock_gen`, `i2s_rx`, `i2s_tx`, `cdc_sample` (new), `input_gain`, `output_limiter`, `level_meter` (new), and the passthrough `top`, plus the JA pins and asynchronous clock groups in `constraints/basys3.xdc`.
+  - Every module has a self-checking test bench that passes. `sim/tb_top.v` plays the reference clip from 17.32 s through the full chain, using CS5343 and CS4344 models written from the datasheets:
+    - Bypass: 11,023 frames, bit-exact on both channels with a one-frame delay. The segment includes the clip's −0.10 dBFS peak.
+    - After a btnC reset: 1,998 more frames, bit-exact.
+    - +6 dB with the limiter on: no output over −1 dBFS, and led[1] and led[2] both light.
+    - The pin clock ratios (512 MCLK and 64 SCLK per LRCK) and the DAC setup and hold timing are checked throughout.
+  - Not yet built in Vivado or tested on the board.
+- Behind schedule: the plan had the I2S modules simulated by Nov 10, and they were finished Nov 12. The Nov 17 cut-scope check (passthrough working) is next.
+- Next step: Logan builds `stage2_passthrough` in the lab, records `reports/audio/stage2_passthrough.wav`, and does the real-guitar test at home. Stage 3 waits for that.

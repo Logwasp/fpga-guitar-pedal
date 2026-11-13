@@ -13,6 +13,65 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-12: Stage 2 clocking and clock domains
+- **Decision:**
+  - `clock_gen` instantiates an MMCME2_BASE directly (no Clocking Wizard IP): 100 MHz / 9 × 63.25 = 702.78 MHz VCO, / 31.125 = **22.579206 MHz MCLK**.
+  - A counter on MCLK makes SCLK = MCLK/8 and LRCK = MCLK/512, so **Fs = 44,100.011 Hz** (+0.25 ppm).
+  - MCLK goes to each JA MCLK pin through its own ODDR (D1 = 1, D2 = 0). SCLK and LRCK are counter bits, used as enables inside the FPGA and never as clocks.
+  - The I2S logic runs on MCLK. Processing runs on the 100 MHz board clock.
+  - Samples cross in both directions through a new module, `cdc_sample`: the source holds the word and flips a toggle bit, the toggle goes through a 2-flip-flop `ASYNC_REG` synchronizer, and the destination copies the held word.
+  - The reset, the MMCM lock, btnC, and the switches have their own synchronizers.
+  - The XDC declares `sys_clk_pin` and the MMCM clock asynchronous.
+  - Delay through the chain is exactly one frame: `i2s_tx` latches the processed sample at the next frame start, and both output channels carry it.
+- **Why:** MCLK must be 512 Fs for 24-bit data (see the I2S timing spec entry). A primitive in the RTL keeps the design in plain Verilog files with no generated IP to manage in the lab. Processing on 100 MHz keeps the handoff's 2,267-cycle budget.
+- **Replaces:** None. `cdc_sample` was not in the handoff's Stage 2 list. It was added so the crossing logic is written and tested once.
+
+### 2026-11-12: Stage 2 controls, LEDs, and processing behavior
+- **Decision:**
+  - **sw[1:0]** set the input gain: 0, +6, +12, or +18 dB. The gain ramps, settling within 1% of the change in about 7 ms.
+  - **sw[2]** turns on the output limiter: −1 dBFS ceiling, fast attack (gain × 7/8 per over-ceiling sample, with a hard clip on that sample), and release with a 46 ms time constant. When it's turned off, it fades back to unity.
+  - **btnC** resets the audio path.
+  - **led[0]** = MMCM locked. **led[1]** = limiter reducing gain. **led[2]** = input gain saturated (both held on 100 ms). **led[15:8]** = input peak meter: led[8] lights at −42 dBFS, then one LED per 6 dB, and led[15] at −1 dBFS.
+  - All switches down is bit-exact passthrough. sw[15:3], led[7:3], and btnU/L/R/D are free for Stage 3.
+- **Why:** The bypass case must be bit-exact so a passthrough recording can be compared to the reference clip. The meter shows the ADC is working even when the output is silent, which Claude can't hear.
+- **Replaces:** None.
+
+### 2026-11-12: Simulation models for Xilinx primitives
+- **Decision:** `sim/models/` holds behavioral stand-ins for `MMCME2_BASE`, `BUFG`, and `ODDR`, so Icarus can simulate the same RTL that Vivado builds. The Icarus commands in `CLAUDE.md` add `-y sim/models -Y .v`. The Vivado scripts only add `rtl/*.v`, so the models never reach the build.
+- **Why:** Icarus doesn't have the Xilinx unisim library. Using `ifdef` around the primitives would make the simulated RTL differ from the built RTL.
+- **Replaces:** The old compile-check command without `-y sim/models`.
+
+### 2026-11-12: Pmod I2S2 jumper on SLV (slave)
+- **Decision:** Set the Pmod I2S2 MST/SLV jumper to **SLV** before powering the board.
+- **Why:** The FPGA drives the A/D LRCK and SCLK pins. In master mode the CS5343 would drive those same pins, and the two outputs would fight. The CS5343 selects its mode with a pull-up or pull-down on SDOUT (Table 1), which is what the jumper sets. The datasheet doesn't say when the chip reads that resistor. It likely happens at power-up, as with the master-mode speed pins, so set the jumper with the board off.
+- **Replaces:** None.
+
+### 2026-11-12: I2S timing spec for the Pmod I2S2 (CS5343 ADC, CS4344 DAC)
+- **Decision:** `i2s_rx`, `i2s_tx`, and the test bench ADC/DAC models follow this spec, taken from the datasheets (CS5343/4 DS687F5: Figures 1 and 4, Tables 1, 2, 5, "System Clocking and Serial Audio Interface"; CS4344/5/8: Figures 3 and 7, Table 1, "Switching Characteristics - Serial Audio Interface", section 4.2.1). The test bench models are written from this entry, not from the RTL.
+  - **Format:** Both chips use I2S, 24-bit two's complement, MSB first.
+  - **LRCK polarity:** LRCK **low = left**, LRCK high = right (CS5343 Figure 4, CS4344 Figure 7).
+  - **One-SCLK delay:** LRCK changes on an SCLK falling edge. The SCLK rising edge right after that LRCK edge carries no data. The **MSB is latched on the 2nd SCLK rising edge** after the LRCK edge, and the LSB on the 25th. The remaining slots of each 32-SCLK half frame are don't-care.
+  - **CS5343 (ADC, slave):**
+    - It changes SDOUT after an SCLK rising edge. The receiver latches SDOUT on the **SCLK rising edge**.
+    - SDOUT is only guaranteed valid from 10 ns before each rising edge (t_stp ≥ 10 ns) to 40 ns after it (t_hld ≥ 40 ns). Outside that window it may be changing.
+    - LRCK must change within ±20 ns of an SCLK falling edge (t_slrd).
+    - Slave mode at 44.1 kHz: MCLK/LRCK = 512× with SCLK/LRCK = 64× is allowed (Table 2). SCLK period must be at least 1/(64 Fs), SCLK duty cycle 45–55%, and LRCK duty cycle 40–60%. MCLK at 512× must have a period of 36–488 ns, with a duty cycle of 40–60%.
+    - Master or slave mode is set by a 10 kΩ pull-up (master) or pull-down (slave) on SDOUT (Table 1). On the Pmod this is the MST/SLV jumper.
+  - **CS4344 (DAC, always slave):**
+    - It samples SDIN on the **SCLK rising edge**, with SDIN setup ≥ 20 ns and hold ≥ 20 ns.
+    - LRCK must change at least 20 ns away from any SCLK rising edge on both sides (t_slrd and t_slrs), so the transmitter changes LRCK and SDIN on SCLK falling edges.
+    - SCLK high and low must each be ≥ 20 ns, with a duty cycle of 45–55%. LRCK duty cycle 45–55%.
+    - 22.5792 MHz MCLK at 44.1 kHz is the 512× entry in Table 1.
+    - **24-bit data at 512× needs External SCLK mode.** Internal SCLK mode at 512× gives 16-bit data only. The chip enters External SCLK mode after 16 rising edges on DEM/SCLK in one LRCK period, so the FPGA must drive SCLK (64 Fs gives 64 edges per frame).
+  - **FPGA timing used:**
+    - MCLK = 22.5792 MHz (512 Fs). SCLK = MCLK/8. LRCK = MCLK/512. LRCK and SCLK both change on the same MCLK edge, so LRCK edges line up with SCLK falling edges.
+    - The transmitter changes SDIN one MCLK after an SCLK falling edge, giving about 133 ns of setup and 222 ns of hold at the DAC.
+    - The receiver captures SDOUT on the MCLK falling edge about 22 ns after the internal SCLK rising edge. That point falls inside the CS5343's guaranteed valid window (−10 ns to +40 ns around the edge), for any round-trip pin and board delay from 0 to about 30 ns (the test bench covers 0, 10, 27, and 5 ns).
+  - **Pmod I2S2 pins** (Digilent's Arty A7 Pmod I2S2 demo, `Arty-A7-35-Master.xdc` and `axis_i2s2.v`): 1 D/A MCLK, 2 D/A LRCK, 3 D/A SCLK, 4 D/A SDIN, 7 A/D MCLK, 8 A/D LRCK, 9 A/D SCLK, 10 A/D SDOUT. Digilent's demo also uses 512× MCLK, SCLK = MCLK/8, and both chips in slave mode.
+- **Why:** The RX and TX must match the chips, and a test bench model copied from the RTL would share its mistakes. Sampling at the SCLK rising edge itself would leave little setup margin against the CS5343's 10 ns minimum.
+- **Replaces:** None.
+- **Not verified:** Digilent's Pmod I2S2 reference manual (digilent.com returned 403), so the jumper's silkscreen label (SLV) has not been checked against the manual.
+
 ### 2026-11-08: Program the board's flash for home testing
 - **Decision:** For tests at home, write the stage's `.mcs` to the Basys 3 Quad-SPI flash in the lab and set JP1 to QSPI. openFPGALoader from the Mac stays an untested fallback.
 - **Why:** Flash programming worked in Stage 1, and the board then needs no computer to load the design.

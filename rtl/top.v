@@ -1,42 +1,155 @@
 `timescale 1ns / 1ps
 
-// Stage 1 LED test.
-// led[14:0] mirror sw[14:0]. led[15] blinks at about 1 Hz.
-// btnC is a synchronous reset for the blink counter.
+// Stage 2: audio passthrough through the Pmod I2S2 on JA.
+//
+// Signal path (left input only, copied to both outputs):
+//   i2s_rx (MCLK) -> cdc_sample -> input_gain -> output_limiter (100 MHz)
+//   -> cdc_sample -> i2s_tx (MCLK)
+// Output frame n+1 carries input frame n's left sample (fixed one-frame delay).
+//
+// Controls:
+//   sw[1:0]  input gain: 00 = 0 dB (bypass), 01 = +6, 10 = +12, 11 = +18 dB
+//   sw[2]    output limiter on (-1 dBFS ceiling)
+//   sw[15:3] unused
+//   btnC     reset the audio path (clocks restart)
+// LEDs:
+//   led[0]     MMCM locked
+//   led[1]     limiter reducing gain (held on at least 100 ms)
+//   led[2]     input gain saturated (held on at least 100 ms)
+//   led[7:3]   off
+//   led[15:8]  input level meter: led[8] -42 dBFS ... led[14] -6, led[15] -1
 module top #(
-    // Clock cycles per half blink period. 50,000,000 at 100 MHz gives 1 Hz.
-    parameter HALF_PERIOD = 50000000
+    parameter HOLD_CYCLES  = 10000000,   // LED hold, 100 ms at 100 MHz
+    parameter METER_WINDOW = 2048        // meter block, 46 ms at 44.1 kHz
 ) (
     input  wire        clk,
     input  wire [15:0] sw,
     input  wire        btnC,
-    output wire [15:0] led
+    output wire [15:0] led,
+    // Pmod I2S2 on JA: top row D/A, bottom row A/D
+    output wire        ja_da_mclk,   // JA1
+    output wire        ja_da_lrck,   // JA2
+    output wire        ja_da_sclk,   // JA3
+    output wire        ja_da_sdin,   // JA4
+    output wire        ja_ad_mclk,   // JA7
+    output wire        ja_ad_lrck,   // JA8
+    output wire        ja_ad_sclk,   // JA9
+    input  wire        ja_ad_sdout   // JA10
 );
 
-    // btnC is asynchronous to clk, so pass it through two flip-flops.
-    reg btn_meta = 1'b0;
-    reg btn_sync = 1'b0;
+    // ---------------- 100 MHz domain inputs ----------------
+    // btnC, the switches, and the MMCM lock are asynchronous to clk.
+    (* ASYNC_REG = "TRUE" *) reg [1:0] btn_sync = 2'b00;
+    (* ASYNC_REG = "TRUE" *) reg [2:0] sw_meta = 3'd0;
+    (* ASYNC_REG = "TRUE" *) reg [2:0] sw_sync = 3'd0;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] lock_sync = 2'b00;
+    reg rst_sys = 1'b1;
+
+    wire locked;
     always @(posedge clk) begin
-        btn_meta <= btnC;
-        btn_sync <= btn_meta;
+        btn_sync  <= {btn_sync[0], btnC};
+        sw_meta   <= sw[2:0];
+        sw_sync   <= sw_meta;
+        lock_sync <= {lock_sync[0], locked};
+        rst_sys   <= btn_sync[1] | ~lock_sync[1];
     end
 
-    reg [31:0] count = 32'd0;
-    reg        blink = 1'b0;
+    // ---------------- Clocks ----------------
+    wire mclk, rst_mclk, sclk, lrck, sclk_rise, sclk_fall;
+
+    clock_gen clocks (
+        .clk(clk), .rst_req(btn_sync[1]),
+        .mclk(mclk), .locked(locked), .rst_mclk(rst_mclk),
+        .mclk_pin_da(ja_da_mclk), .mclk_pin_ad(ja_ad_mclk),
+        .sclk(sclk), .lrck(lrck), .sclk_rise(sclk_rise), .sclk_fall(sclk_fall)
+    );
+
+    assign ja_da_sclk = sclk;
+    assign ja_ad_sclk = sclk;
+    assign ja_da_lrck = lrck;
+    assign ja_ad_lrck = lrck;
+
+    // ---------------- Receive (MCLK) ----------------
+    wire [23:0] rx_left;
+    wire        rx_left_valid;
+
+    i2s_rx rx (
+        .mclk(mclk), .rst(rst_mclk), .sclk_rise(sclk_rise), .lrck(lrck),
+        .sdout(ja_ad_sdout),
+        .left(rx_left), .right(), .left_valid(rx_left_valid), .right_valid()
+    );
+
+    // ---------------- MCLK -> 100 MHz ----------------
+    wire [23:0] in_data;
+    wire        in_valid;
+
+    cdc_sample #(.W(24)) rx_to_sys (
+        .src_clk(mclk), .src_valid(rx_left_valid), .src_data(rx_left),
+        .dst_clk(clk), .dst_rst(rst_sys), .dst_valid(in_valid), .dst_data(in_data)
+    );
+
+    // ---------------- Processing (100 MHz) ----------------
+    wire [23:0] gain_data;
+    wire        gain_valid, gain_clipped;
+
+    input_gain gain (
+        .clk(clk), .rst(rst_sys), .gain_sel(sw_sync[1:0]),
+        .in_valid(in_valid), .in_data(in_data),
+        .out_valid(gain_valid), .out_data(gain_data), .clipped(gain_clipped)
+    );
+
+    wire [23:0] lim_data;
+    wire        lim_valid, lim_active;
+
+    output_limiter limiter (
+        .clk(clk), .rst(rst_sys), .enable(sw_sync[2]),
+        .in_valid(gain_valid), .in_data(gain_data),
+        .out_valid(lim_valid), .out_data(lim_data), .active(lim_active)
+    );
+
+    wire [7:0] meter_bar;
+
+    level_meter #(.WINDOW(METER_WINDOW)) meter (
+        .clk(clk), .rst(rst_sys), .in_valid(in_valid), .in_data(in_data), .bar(meter_bar)
+    );
+
+    // ---------------- 100 MHz -> MCLK ----------------
+    wire [23:0] out_data;
+    wire        out_valid;
+
+    cdc_sample #(.W(24)) sys_to_tx (
+        .src_clk(clk), .src_valid(lim_valid), .src_data(lim_data),
+        .dst_clk(mclk), .dst_rst(rst_mclk), .dst_valid(out_valid), .dst_data(out_data)
+    );
+
+    // ---------------- Transmit (MCLK) ----------------
+    // The same processed sample goes to both channels. i2s_tx latches both at
+    // the start of each frame.
+    i2s_tx tx (
+        .mclk(mclk), .rst(rst_mclk), .sclk_fall(sclk_fall), .lrck(lrck),
+        .left(out_data), .right(out_data), .sdin(ja_da_sdin), .frame_start()
+    );
+
+    // ---------------- LEDs ----------------
+    // Hold short events on long enough to see.
+    reg [31:0] lim_hold = 32'd0;
+    reg [31:0] clip_hold = 32'd0;
     always @(posedge clk) begin
-        if (btn_sync) begin
-            count <= 32'd0;
-            blink <= 1'b0;
-        end else if (count == HALF_PERIOD - 1) begin
-            count <= 32'd0;
-            blink <= ~blink;
+        if (rst_sys) begin
+            lim_hold  <= 32'd0;
+            clip_hold <= 32'd0;
         end else begin
-            count <= count + 32'd1;
+            if (lim_active)                        lim_hold <= HOLD_CYCLES;
+            else if (lim_hold != 32'd0)            lim_hold <= lim_hold - 32'd1;
+            if (gain_valid && gain_clipped)        clip_hold <= HOLD_CYCLES;
+            else if (clip_hold != 32'd0)           clip_hold <= clip_hold - 32'd1;
         end
     end
 
-    // sw[15] is unused in Stage 1.
-    assign led[14:0] = sw[14:0];
-    assign led[15]   = blink;
+    assign led[0]    = lock_sync[1];
+    assign led[1]    = (lim_hold != 32'd0);
+    assign led[2]    = (clip_hold != 32'd0);
+    assign led[7:3]  = 5'd0;
+    assign led[15:8] = meter_bar;
 
 endmodule

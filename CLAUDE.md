@@ -36,14 +36,21 @@ Simulation outputs go in `sim/build/`, which git ignores.
 ```sh
 # Simulate one module (replace <module> and list any submodules it needs)
 mkdir -p sim/build
-iverilog -g2012 -Wall -o sim/build/tb_<module>.vvp sim/tb_<module>.v rtl/<module>.v
+iverilog -g2012 -Wall -y sim/models -Y .v -o sim/build/tb_<module>.vvp sim/tb_<module>.v rtl/<module>.v
 vvp sim/build/tb_<module>.vvp
 
 # Compile-check all RTL together
-iverilog -g2012 -Wall -o sim/build/all.vvp rtl/*.v
+iverilog -g2012 -Wall -y sim/models -Y .v -o sim/build/all.vvp rtl/*.v
+
+# Full-chain test (Stage 2+): make the clip file first, then run tb_top (about 5 minutes)
+python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.4
+iverilog -g2012 -Wall -y sim/models -Y .v -o sim/build/tb_top.vvp sim/tb_top.v rtl/*.v
+vvp sim/build/tb_top.vvp
 ```
 
 - Use `-g2012` so test benches can use newer features. The RTL itself stays Verilog-2001.
+- `sim/models/` holds simulation-only stand-ins for the Xilinx primitives the RTL instantiates (`MMCME2_BASE`, `BUFG`, `ODDR`). `-y sim/models -Y .v` lets Icarus find them. Vivado uses its own primitives, so these files are never added to the Vivado project.
+- With `-g2012`, SystemVerilog keywords such as `dist` and `before` can't be used as names in test benches.
 - Test benches may write waveforms to `sim/build/*.vcd` for debugging.
 - Icarus does not catch every Vivado synthesis problem. Mention any risk (inferred latches, BRAM/DSP inference, timing) when handing a module to Logan.
 

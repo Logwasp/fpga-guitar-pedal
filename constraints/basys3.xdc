@@ -49,17 +49,30 @@ set_property -dict { PACKAGE_PIN U18  IOSTANDARD LVCMOS33 } [get_ports btnC]
 #set_property -dict { PACKAGE_PIN T17  IOSTANDARD LVCMOS33 } [get_ports btnR]
 #set_property -dict { PACKAGE_PIN U17  IOSTANDARD LVCMOS33 } [get_ports btnD]
 
-## Pmod Header JA (Pmod I2S2 in Stage 2)
-## JA[0..3] are the top row (pins 1-4), JA[4..7] the bottom row (pins 7-10).
-## Rename the ports to match the Stage 2 top module before enabling.
-#set_property -dict { PACKAGE_PIN J1   IOSTANDARD LVCMOS33 } [get_ports {JA[0]}];#Sch name = JA1
-#set_property -dict { PACKAGE_PIN L2   IOSTANDARD LVCMOS33 } [get_ports {JA[1]}];#Sch name = JA2
-#set_property -dict { PACKAGE_PIN J2   IOSTANDARD LVCMOS33 } [get_ports {JA[2]}];#Sch name = JA3
-#set_property -dict { PACKAGE_PIN G2   IOSTANDARD LVCMOS33 } [get_ports {JA[3]}];#Sch name = JA4
-#set_property -dict { PACKAGE_PIN H1   IOSTANDARD LVCMOS33 } [get_ports {JA[4]}];#Sch name = JA7
-#set_property -dict { PACKAGE_PIN K2   IOSTANDARD LVCMOS33 } [get_ports {JA[5]}];#Sch name = JA8
-#set_property -dict { PACKAGE_PIN H2   IOSTANDARD LVCMOS33 } [get_ports {JA[6]}];#Sch name = JA9
-#set_property -dict { PACKAGE_PIN G3   IOSTANDARD LVCMOS33 } [get_ports {JA[7]}];#Sch name = JA10
+## Pmod Header JA: Pmod I2S2 (Stage 2)
+## Top row (JA1-4) is the D/A (CS4344), bottom row (JA7-10) the A/D (CS5343).
+## Pin order from Digilent's Pmod I2S2 demo. Set the Pmod's jumper to SLV.
+set_property -dict { PACKAGE_PIN J1   IOSTANDARD LVCMOS33 } [get_ports ja_da_mclk];  #JA1  D/A MCLK
+set_property -dict { PACKAGE_PIN L2   IOSTANDARD LVCMOS33 } [get_ports ja_da_lrck];  #JA2  D/A LRCK
+set_property -dict { PACKAGE_PIN J2   IOSTANDARD LVCMOS33 } [get_ports ja_da_sclk];  #JA3  D/A SCLK
+set_property -dict { PACKAGE_PIN G2   IOSTANDARD LVCMOS33 } [get_ports ja_da_sdin];  #JA4  D/A SDIN
+set_property -dict { PACKAGE_PIN H1   IOSTANDARD LVCMOS33 } [get_ports ja_ad_mclk];  #JA7  A/D MCLK
+set_property -dict { PACKAGE_PIN K2   IOSTANDARD LVCMOS33 } [get_ports ja_ad_lrck];  #JA8  A/D LRCK
+set_property -dict { PACKAGE_PIN H2   IOSTANDARD LVCMOS33 } [get_ports ja_ad_sclk];  #JA9  A/D SCLK
+set_property -dict { PACKAGE_PIN G3   IOSTANDARD LVCMOS33 } [get_ports ja_ad_sdout]; #JA10 A/D SDOUT
+
+## Clock domains
+## The MMCM makes MCLK (22.5792 MHz) from sys_clk_pin. Vivado derives that
+## clock automatically. Every crossing between the two goes through a
+## synchronizer (cdc_sample, the reset and lock synchronizers), so the two
+## clocks are declared asynchronous and those paths are not timed.
+set_clock_groups -asynchronous \
+    -group [get_clocks sys_clk_pin] \
+    -group [get_clocks -of_objects [get_pins clocks/mmcm/CLKOUT0]]
+
+## The I2S pins run at 2.8 MHz (SCLK) with 130+ ns of margin built into the
+## logic (see docs/decisions.md, "I2S timing spec"), so they have no
+## input/output delay constraints.
 
 ## Configuration bank voltage
 set_property CONFIG_VOLTAGE 3.3 [current_design]
