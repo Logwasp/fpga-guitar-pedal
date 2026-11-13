@@ -98,11 +98,12 @@ Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder.
 - 1/4" TS instrument cables
 - 3.5mm cable
 - Speaker
-
-**To buy**
 - Digilent Pmod I2S2 (410-379): https://www.digikey.com/en/products/detail/digilent-inc/410-379/9445907
 - 1/4" TRS male to 3.5mm TRS male cable, such as: https://www.amazon.com/clp/B08GS3JB14
 - 3.5mm stereo male to dual 1/4" TS male cable (lab: Pmod line out to Scarlett Input 2)
+
+**To buy**
+- Nothing at this time.
 
 **Confirm**
 - Basys 3 board and micro-USB programming cable are available
@@ -232,4 +233,5 @@ Record these in `docs/report-notes.md` throughout the project:
 - **Stage 1 (Setup), board test passed (Nov 8, 2026):** `rtl/top.v` (LED test), `constraints/basys3.xdc`, `sim/tb_top.v`, and the Vivado scripts. Built in the lab as `stage1_led_test` with both scripts as written. Timing met (WNS +5.627 ns, WHS +0.159 ns). On the board, `led[14:0]` follow `sw[14:0]`, `led[15]` blinks at about 1 Hz, and holding btnC stops the blink.
 - **Stage 1 home programming:** flash programming works. `vivado/stage1_led_test.mcs` was written to the flash in the lab, and the board loaded the design at power-up with JP1 on QSPI.
 - **Stage 1 is complete.**
+- **Reference clip recorded (Nov 12, 2026):** `sim/clips/reference_clean.wav`, dry guitar into Scarlett Input 2 (INST on), mono GarageBand track exported as WAVE. Format: 44.1 kHz, 24-bit, 2 channels (left and right identical), 20.80 s. Peak -0.10 dBFS with no clipped samples. Overall RMS -21.7 dBFS. Silent first second: noise floor -60.6 dBFS RMS, 60 Hz hum -78.1 dBFS, 120 Hz -95.7 dBFS (at the background level). Playing starts at about 2.1 s.
 - Next step: Stage 2 (audio passthrough), once Logan gives the go-ahead.
