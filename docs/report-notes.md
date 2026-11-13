@@ -18,6 +18,7 @@ Evidence for the final report on what the AI could and could not do. Add entries
   - To check that the test benches can actually fail, Claude ran each one against deliberately broken copies of the RTL (21 mutations total). Examples: sampling SDOUT on the wrong MCLK edge, swapped L/R, a one-bit slip, a wrong shift, missing saturation, a too-fast gain ramp, and an ungated limiter. 20 of the 21 were caught.
   - Most first-run failures were bugs in the test benches, not the RTL: float equality on `realtime`, using SystemVerilog keywords (`dist`, `before`) as names, wrong hand-counted expected totals, and an array one entry too short.
   - None of this is hardware evidence yet.
+- **2026-11-13, Stage 2 passthrough (lab):** The first build from the current repo worked on the board with no RTL changes. led[0] lit and audio passed through. Timing met (WNS +0.770 ns). Every Stage 2 module was written and simulated by Claude without Logan correcting the design. The real-guitar test at home is still pending.
 
 ## Problems that needed several rounds of debugging
 
@@ -36,6 +37,17 @@ _None yet._
 _None yet._
 
 ## Other observations
+
+- **2026-11-13, stale repo on the lab PC (Stage 2):** The first `stage2_passthrough` build came from a lab clone that hadn't been pulled since Stage 1, so Vivado built the Stage 1 LED-test `top`. A `git pull` and rebuild fixed it. This was a workflow slip, not a code bug, but nothing in the build scripts would have caught it. The handoff already says to pull first.
+- **2026-11-13, Stage 2 passthrough recording analysis:** Claude compared `reports/audio/stage2_passthrough.wav` (all switches down) to `sim/clips/reference_clean.wav`, using the right channel (Scarlett Input 2). The Scarlett knobs were at about 3 o'clock (headphone) and 2 o'clock (Input 2 gain).
+  - **Level:** peak −0.10 dBFS, RMS −21.92 dBFS (reference: −0.10 and −21.66). Gain vs. the reference is −0.26 dB, steady within ±0.02 dB across the clip.
+  - **Clipping:** none. Only one sample reaches the peak and there are no flat tops.
+  - **Noise and hum:** the silent lead-in is −63.4 dBFS RMS, but that is the reference clip's own noise played through the loop. Subtracting the gain-matched reference leaves −73.5 dBFS (above 20 Hz). The 60, 120, and 180 Hz levels match the reference within 0.5 dB, so the loop adds no hum.
+  - **Frequency response:** flat within ±0.06 dB from 100 Hz to 5 kHz, −0.3 dB at 40 Hz, −0.2 dB at 18 kHz. Coherence is 1.000 from 40 Hz to 4 kHz.
+  - **Phase:** a low-frequency phase lead (+23° at 40 Hz, +10° at 80 Hz) typical of AC-coupling high-pass filters in the analog path (Scarlett and Pmod). Because of this, a plain sample-by-sample difference is only 20 to 29 dB below the signal. After correcting for the measured linear response, the residual is 46 dB below the signal, and the part of the output not explained by the input is 40 dB down. So the loop is linear and clean. It is not bit-exact, which no analog loop could be.
+  - **Timing:** the recording trails the reference by 130 samples (2.95 ms), which includes GarageBand's latency compensation and the converters' delays. The fractional delay wanders by less than one sample, and the clock drift is 0.6 ppm (the design's Fs is 44,100.011 Hz). There are no dropouts, repeated samples, or slips.
+  - **Gain switches:** the small-signal gain rises by +6.02 dB from sw[0] to sw[1] and +5.95 dB from sw[1] to sw[1:0], which matches the 6 dB steps. At +6 dB and above, the loud notes saturate (flat tops) as expected. With sw[2] (limiter) at +18 dB, the takes are still flat-topped because `input_gain` saturates before the limiter. Since the exports are normalized, the limiter's −1 dBFS ceiling can't be checked from these files.
+- **2026-11-13, GarageBand normalizes exports (lab recordings):** All six files (the reference clip and the five Stage 2 takes) have exactly the same peak sample, 8,292,139 (−0.10 dBFS). GarageBand's Auto Normalize rescales each export, so absolute level, the limiter ceiling, and gain changes between unclipped takes can't be measured from these files. Found by Claude during analysis, not caught when the reference clip was first checked on Nov 12.
 
 - **2026-11-12, I2S timing research (Stage 2):** Logan asked for the I2S timing to be written out from the CS5343 and CS4344 datasheets before any I2S code.
   - The web fetch tool couldn't read either Cirrus PDF; it returned raw PDF data. Digilent's Pmod I2S2 reference page returned 403.

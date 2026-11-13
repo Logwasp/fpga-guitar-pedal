@@ -13,6 +13,11 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-13: Turn off GarageBand Auto Normalize for lab recordings
+- **Decision:** Before recording or exporting lab takes, turn off Auto Normalize in GarageBand (Settings > Advanced). Keep the Scarlett knobs the same for every take in a session, and note their positions.
+- **Why:** Every Stage 2 export and the reference clip peaked at exactly the same sample value (−0.10 dBFS), so GarageBand had rescaled each file. That hides absolute level, the limiter's −1 dBFS ceiling, and level changes between takes.
+- **Replaces:** None. Exports were normalized by default before.
+
 ### 2026-11-12: Stage 2 clocking and clock domains
 - **Decision:**
   - `clock_gen` instantiates an MMCME2_BASE directly (no Clocking Wizard IP): 100 MHz / 9 × 63.25 = 702.78 MHz VCO, / 31.125 = **22.579206 MHz MCLK**.

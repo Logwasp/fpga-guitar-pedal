@@ -1,6 +1,6 @@
 # FPGA Guitar Pedal: Project Handoff
 
-Last updated: Nov 12, 2026. Due: Dec 9, 2026.
+Last updated: Nov 13, 2026. Due: Dec 9, 2026.
 
 Use this as the source of truth for every build session. Update it when a decision changes, and log the change in `docs/decisions.md`.
 
@@ -166,8 +166,9 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 - Turn Direct Monitor **off** and INST **off**.
 - Turn **software input monitoring off** in the recording app. Otherwise the recorded input plays back out of the Scarlett into the Pmod and creates a feedback loop.
 - Select the Scarlett as the Mac's **input and output** for the test (System Settings > Sound, or in the recording app).
-- Start the headphone knob and the Input 2 gain low, then raise them slowly.
+- Start the headphone knob and the Input 2 gain low, then raise them slowly. Stage 2 used the headphone knob at about 3 o'clock and the Input 2 gain at about 2 o'clock.
 - Plug only one of the two TS plugs into Input 2. Leave the other unplugged.
+- In GarageBand, turn **Auto Normalize off** (Settings > Advanced) before recording or exporting. Otherwise every export is rescaled to the same peak and levels can't be compared.
 - Play the reference clip from the Mac and record the Pmod output on the Mac at the same time.
 - Afterward, listen to the recording on wired headphones.
 - On the Mac, commit the recording as `reports/audio/stageN_<short-name>.wav`. Claude Code analyzes it for clipping, noise, level, and effect behavior.
@@ -291,6 +292,13 @@ Record these in `docs/report-notes.md` throughout the project:
     - After a btnC reset: 1,998 more frames, bit-exact.
     - +6 dB with the limiter on: no output over −1 dBFS, and led[1] and led[2] both light.
     - The pin clock ratios (512 MCLK and 64 SCLK per LRCK) and the DAC setup and hold timing are checked throughout.
-  - Not yet built in Vivado or tested on the board.
-- Behind schedule: the plan had the I2S modules simulated by Nov 10, and they were finished Nov 12. The Nov 17 cut-scope check (passthrough working) is next.
-- Next step: Logan builds `stage2_passthrough` in the lab, records `reports/audio/stage2_passthrough.wav`, and does the real-guitar test at home. Stage 3 waits for that.
+- **Stage 2 lab test passed (Nov 13, 2026):** `stage2_passthrough` built with no RTL changes. Timing met (WNS +0.770 ns, WHS +0.118 ns). The worst setup path is `level_meter`'s bar calculation (12 logic levels), not the audio path. Utilization: 452 LUTs, 492 registers, 2 DSPs, 0 BRAM.
+  - The first lab build used a stale clone (no `git pull`) and built the Stage 1 LED test. Pulling and rebuilding fixed it.
+  - On the board: led[0] on, audio passes through.
+  - Recordings (same lab setup): `reports/audio/stage2_passthrough.wav` (all switches down), `stage2_gain6.wav` (sw[0]), `stage2_gain12.wav` (sw[1]), `stage2_gain18.wav` (sw[1:0]), `stage2_gain18_limiter.wav` (sw[2:0]).
+  - Passthrough vs. the reference clip: no clipping, no added hum, flat frequency response (±0.06 dB from 100 Hz to 5 kHz), noise and distortion 40 dB below the signal, and no dropouts or timing slips (clock drift 0.6 ppm). The only change is a small low-frequency phase lead (about +10° at 80 Hz) from AC coupling in the analog path. Details are in `docs/report-notes.md`.
+  - The gain switches step by 6.0 dB as designed (+6.02 and +5.95 dB measured between takes).
+  - **GarageBand normalizes on export.** Every recording, and the reference clip, peaks at exactly the same sample value (−0.10 dBFS). Absolute levels between takes can't be compared, so Auto Normalize is off from now on (decision Nov 13).
+  - Still needed: Logan's real-guitar test at home.
+- Behind schedule: the plan had the I2S modules simulated by Nov 10, and they were finished Nov 12. Passthrough works in the lab ahead of the Nov 17 cut-scope check.
+- Next step: Logan does the Stage 2 real-guitar test at home. Stage 3 waits for that.
