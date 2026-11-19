@@ -14,8 +14,8 @@ if {[llength $argv] != 1} {
     error "Usage: build_stage.tcl <stage name>, for example stage1_led_test"
 }
 set stage [lindex $argv 0]
-if {![regexp {^stage[0-9]+_[a-z0-9_]+$} $stage]} {
-    error "Stage name '$stage' must look like stageN_short_name"
+if {![regexp {^stage[0-9]+[a-z]?_[a-z0-9_]+$} $stage]} {
+    error "Stage name '$stage' must look like stageN_short_name or stageNx_short_name"
 }
 
 set repo_dir [file normalize [file join [file dirname [info script]] ..]]

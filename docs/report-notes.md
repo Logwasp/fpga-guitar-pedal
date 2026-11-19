@@ -26,6 +26,8 @@ Evidence for the final report on what the AI could and could not do. Add entries
 
 _None yet._
 
+- **2026-11-18, Stage 3a lab build (`scripts/build_stage.tcl`):** Claude named the Stage 3 builds `stage3a_distortion` and so on without checking the build script. The script's name check accepted only digits after `stage`, so the lab build stopped with "must look like stageN_short_name". Logan hit it in the lab. Claude changed the check to allow one letter after the number and tested it in `tclsh` against the old and new names. One round. Simulation couldn't catch this: the Tcl scripts only run in the lab.
+
 ## Issues found on hardware but not in simulation
 
 _None yet._
