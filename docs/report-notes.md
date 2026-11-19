@@ -32,7 +32,7 @@ _None yet._
 
 ## Places where Logan had to step in or correct the AI
 
-_None yet._
+- **2026-11-18, Stage 3a lab note (docs):** Claude's lab instructions said the distortion takes would be quieter than the clean take, because the effect peaks at −12 dBFS. Logan pointed out that a level estimate puts them about the same at ×4 and about 7 dB louder in RMS at ×32. Claude checked with a float model on the reference clip (RMS vs. clean: +0.6, +3.5, +5.4, +6.5 dB for ×4 to ×32) and fixed the note. Claude had treated the lower peak level as a lower loudness and ignored how clipping raises the average level, even though its own decision entry said heavy clipping brings the RMS close to the peak.
 
 ## Goals the AI could not complete
 

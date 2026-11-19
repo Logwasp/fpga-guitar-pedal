@@ -97,7 +97,7 @@ Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder.
 ### Stage 3a lab test (`stage3a_distortion`)
 
 - Same lab steps and audio setup as Stage 2. Use `set argv stage3a_distortion`. `build_stage.tcl` links the two new files (`rtl/fx_bypass.v`, `rtl/distortion.v`) on its own.
-- **Before recording:** GarageBand Auto Normalize **off**. Set the Scarlett knobs as in Stage 2 (headphone about 3 o'clock, Input 2 gain about 2 o'clock), note the positions, and **don't touch them between takes**. The distortion peaks at −12 dBFS by design, so its takes will be quieter than the clean take. That is expected; don't turn anything up to compensate.
+- **Before recording:** GarageBand Auto Normalize **off**. Set the Scarlett knobs as in Stage 2 (headphone about 3 o'clock, Input 2 gain about 2 o'clock), note the positions, and **don't touch them between takes**. The distortion peaks at −12 dBFS by design, but clipping raises its average level, so it won't sound quieter. Estimated on the reference clip, the RMS level compared with the clean take is about the same at ×4 (+0.6 dB), +3.5 dB at ×8, +5.4 dB at ×16, and about 7 dB louder at ×32 (+6.5 dB). That is expected; don't change any knobs to compensate.
 - **Check led[0] on and led[3] off** with all switches down, then record these takes of the reference clip (whole clip, about 21 s each):
 
 | File | Switches | Listen for |
