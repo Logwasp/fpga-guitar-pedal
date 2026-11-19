@@ -13,6 +13,28 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-18: Stage 3a distortion design
+- **Decision:**
+  - Every effect is bypassed through its own `fx_bypass`, which crossfades dry to wet linearly over 256 samples (5.8 ms). At the dry end the output is the dry sample exactly, at the wet end it is the wet sample exactly, and in between it always lies between the two, so it can't overflow. The effect itself keeps running while bypassed, so its filters are settled when it is turned on.
+  - `distortion`: drive (x4, x8, x16, x32 from sw[7:6], ramped with a 1.5 ms time constant like `input_gain`), clamp to full scale, cubic soft clip y = 1.5u − 0.5u³, scale by 1/4 so the effect peaks at 2^21 (−12 dBFS), then two cascaded one-pole low-pass filters at 5 kHz each (−2.5 dB at 3 kHz, −12.4 dB at 10 kHz).
+  - The −12 dBFS ceiling is a starting guess for a level close to the clean signal: the clean reference clip has an RMS of −21.7 dBFS, and heavy clipping pushes the RMS of the effect to within a few dB of its peak. Change it if Logan reports a big level jump.
+  - `tb_top` now uses 0.5 s of the reference clip (was 0.4 s) to fit the distortion phases. The `wav_to_hex.py` command in `CLAUDE.md` changed to match.
+- **Why:** The crossfade gives click-free on/off switching for every Stage 3 effect with one shared module, and keeps all-switches-down bit-exact. A cubic clipper is smooth (no hard corners, so less harsh) and needs only two multiplies. The low-pass removes the fizzy upper harmonics that clipping adds.
+- **Replaces:** None.
+
+### 2026-11-18: Stage 3 split into three lab builds, with controls
+- **Decision:**
+  - Stage 3 is built and tested in three steps, each its own lab build:
+    - **3a** `fx_bypass` and `distortion` (`stage3a_distortion`).
+    - **3b** `envelope_follower` and `noise_gate` (`stage3b_gate`).
+    - **3c** `sine_lfo` and `tremolo` (`stage3c_tremolo`).
+  - Signal chain: input gain → noise gate → distortion → tremolo → limiter.
+  - Controls: **sw[3]** distortion on, **sw[7:6]** distortion drive, **sw[4]** noise gate on, **sw[5]** tremolo on, **sw[9:8]** tremolo rate.
+  - LEDs: **led[3]** distortion on, **led[4]** gate closed, **led[5]** blinks at the tremolo rate.
+  - All switches down stays bit-exact passthrough. Every on/off change is ramped so it doesn't click.
+- **Why:** Logan chose the split so each lab build adds one effect, and a problem on the board points to one or two new modules. The gate goes before the distortion because the distortion's drive raises the noise floor by up to 21.5 dB.
+- **Replaces:** The single Stage 3 in the build order. The planned chain gains the tremolo after the distortion.
+
 ### 2026-11-13: Turn off GarageBand Auto Normalize for lab recordings
 - **Decision:** Before recording or exporting lab takes, turn off Auto Normalize in GarageBand (Settings > Advanced). Keep the Scarlett knobs the same for every take in a session, and note their positions.
 - **Why:** Every Stage 2 export and the reference clip peaked at exactly the same sample value (−0.10 dBFS), so GarageBand had rescaled each file. That hides absolute level, the limiter's −1 dBFS ceiling, and level changes between takes.

@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-// Full-chain test bench for top (Stage 2 passthrough).
+// Full-chain test bench for top (Stage 3a: passthrough and distortion).
 //
 // A CS5343 model plays part of the reference clip into ja_ad_sdout, and a
 // CS4344 model decodes ja_da_sdin. Both models follow the datasheet spec in
@@ -8,13 +8,17 @@
 // carries different data (the inverted clip) to prove only left is used.
 //
 // Make the clip file first (from the repo root):
-//   python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.4
+//   python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.5
 //
 // Phases:
 //   A. All switches down: both outputs equal the input left sample from the
 //      previous frame, bit-exact, for 0.25 s of the clip (includes its -0.1 dBFS
 //      peak). Meter and lock LEDs are checked.
 //   B. btnC press: clocks restart, then bit-exact passthrough again.
+//   D. sw[3] = 1 (distortion), sw[7:6] = 11 (x32 drive): after the 256-sample
+//      fade, output within +/-2^21 (-12 dBFS); never a jump that would mean
+//      wraparound; reaches near 2^21; differs from the input; led[3] on.
+//   E. sw[3] = 0: after the fade, bit-exact passthrough again, led[3] off.
 //   C. sw[1:0] = 01 (+6 dB) and sw[2] = 1 (limiter): output never over -1 dBFS,
 //      L = R, the gain is applied, and the limiter and clip LEDs light.
 // Pin checks: MCLK = 512 and SCLK = 64 rising edges per LRCK period on both
@@ -24,10 +28,15 @@ module tb_top;
     localparam real    MCLK_NS = 10.0 * 9 * 31.125 / 63.25;
     localparam real    SCLK_NS = 8.0 * MCLK_NS;
     localparam integer CEIL    = 7476354;
-    localparam integer NCLIP   = 17640;          // 0.4 s
+    localparam integer NCLIP   = 22050;          // 0.5 s
     localparam integer N_A     = 11025;          // 0.25 s
     localparam integer N_B     = 2000;
+    localparam integer N_D     = 3000;
+    localparam integer N_E     = 1000;
     localparam integer N_C     = 3000;
+    localparam integer FADE    = 300;            // fx_bypass fade is 256 frames
+    localparam integer WET_MAX = 2097152;        // distortion ceiling, 2^21
+    localparam integer JUMP    = 4194304;        // 2^22: a wrap would jump ~2^24
 
     reg         clk = 1'b0;
     reg  [15:0] sw = 16'h0000;
@@ -164,8 +173,14 @@ module tb_top;
     // ======================= Output checks =======================
     // mode 0: bit-exact passthrough with a one-frame delay.
     // mode 1: limited (+6 dB and limiter): within the ceiling, L = R.
+    // mode 2: distortion: bounded after fade_end, no wraparound jumps.
+    // mode 3: distortion fading out: bit-exact from exact_from on.
     integer mode = 0;
     integer checked = 0, mismatches = 0, differs = 0;
+    integer fade_end = 0, exact_from = 0;
+    integer d_frames = 0, d_differs = 0, d_peak = 0, d_over = 0, d_jumps = 0, e_checked = 0;
+    integer prev_out = 0, mag, jmp;
+    reg     have_prev = 1'b0;
     integer warm = 2;      // frames after a clock restart that may be 0
     reg [23:0] exp_w;
 
@@ -193,6 +208,32 @@ module tb_top;
                     errors = errors + 1;
                 end
                 if (dac_l !== exp_w) differs = differs + 1;
+            end else if (mode == 2) begin
+                d_frames = d_frames + 1;
+                if (dac_l !== exp_w) d_differs = d_differs + 1;
+                mag = $signed(dac_l);
+                if (mag < 0) mag = -mag;
+                if (adc_frame >= fade_end && mag > d_peak) d_peak = mag;
+                if (adc_frame >= fade_end && mag > WET_MAX) begin
+                    d_over = d_over + 1;
+                    if (d_over <= 5) $display("FAIL: distortion output %0d over 2^21 in frame %0d", $signed(dac_l), adc_frame);
+                end
+                if (have_prev) begin
+                    jmp = $signed(dac_l) - prev_out;
+                    if (jmp < 0) jmp = -jmp;
+                    if (jmp > JUMP) begin
+                        d_jumps = d_jumps + 1;
+                        if (d_jumps <= 5) $display("FAIL: jump %0d -> %0d in frame %0d", prev_out, $signed(dac_l), adc_frame);
+                    end
+                end
+                prev_out = $signed(dac_l); have_prev = 1'b1;
+            end else if (mode == 3 && adc_frame >= exact_from) begin
+                e_checked = e_checked + 1;
+                if (dac_l !== exp_w) begin
+                    mismatches = mismatches + 1;
+                    if (mismatches <= 10)
+                        $display("FAIL: after distortion off, frame %0d got %h expected %h", adc_frame, dac_l, exp_w);
+                end
             end
         end
         if (dac_r_new) begin
@@ -207,12 +248,14 @@ module tb_top;
 
     // LED monitors.
     reg seen_lim = 1'b0, seen_clip = 1'b0, seen_top = 1'b0, seen_meter = 1'b0, seen_mid_led = 1'b0;
+    reg seen_dist_led = 1'b0;
     always @(posedge clk) begin
         if (led[1]) seen_lim = 1'b1;
         if (led[2]) seen_clip = 1'b1;
         if (led[15]) seen_top = 1'b1;
         if (led[8]) seen_meter = 1'b1;
-        if (led[7:3] != 5'd0) seen_mid_led = 1'b1;
+        if (led[3]) seen_dist_led = 1'b1;
+        if (led[7:4] != 4'd0) seen_mid_led = 1'b1;
     end
 
     // Restart the ADC model's frame count after the clocks restart.
@@ -266,16 +309,42 @@ module tb_top;
         wait (adc_frame == N_B);
         $display("B: %0d frames checked after reset, %0d mismatches", checked - n_a, mismatches);
         if (checked - n_a < N_B - 3) begin $display("FAIL: too few frames checked in B"); errors = errors + 1; end
+        if (seen_dist_led) begin $display("FAIL: led[3] lit with distortion off"); errors = errors + 1; end
+
+        // ---- D: distortion on, x32 drive ----
+        sw[3] = 1'b1; sw[7:6] = 2'b11;
+        fade_end = adc_frame + FADE;
+        mode = 2;
+        wait (adc_frame == N_B + N_D);
+        $display("D: %0d frames, %0d differ from the input, peak after fade %0d (ceiling %0d), %0d over, %0d jumps",
+                 d_frames, d_differs, d_peak, WET_MAX, d_over, d_jumps);
+        if (d_frames < N_D - 3) begin $display("FAIL: too few frames in D"); errors = errors + 1; end
+        if (d_differs < N_D / 2) begin $display("FAIL: distortion not applied in D"); errors = errors + 1; end
+        if (d_peak < WET_MAX * 7 / 10) begin $display("FAIL: distortion never neared its ceiling"); errors = errors + 1; end
+        if (led[3] !== 1'b1) begin $display("FAIL: led[3] off with distortion on"); errors = errors + 1; end
+        if (dut.distort.drive !== 18'sd65536) begin $display("FAIL: sw[7:6] did not set x32 drive"); errors = errors + 1; end
+        errors = errors + d_over + d_jumps;
+
+        // ---- E: distortion off, back to bit-exact after the fade ----
+        sw[3] = 1'b0;
+        exact_from = adc_frame + FADE;
+        mode = 3;
+        wait (adc_frame == N_B + N_D + N_E);
+        $display("E: %0d frames checked after the fade-out, %0d mismatches so far", e_checked, mismatches);
+        if (e_checked < N_E - FADE - 3) begin $display("FAIL: too few frames checked in E"); errors = errors + 1; end
+        if (led[3] !== 1'b0) begin $display("FAIL: led[3] still on after distortion off"); errors = errors + 1; end
+        sw[7:6] = 2'b00;
 
         // ---- C: +6 dB and limiter ----
         sw[1:0] = 2'b01; sw[2] = 1'b1;
         mode = 1;
-        wait (adc_frame == N_B + N_C);
+        wait (adc_frame == N_B + N_D + N_E + N_C);
         $display("C: %0d of %0d frames differ from the input (gain applied)", differs, N_C);
         if (differs < N_C / 2) begin $display("FAIL: gain not applied in C"); errors = errors + 1; end
         if (!seen_lim)  begin $display("FAIL: limiter LED never lit"); errors = errors + 1; end
         if (!seen_clip) begin $display("FAIL: gain clip LED never lit"); errors = errors + 1; end
-        if (seen_mid_led) begin $display("FAIL: led[7:3] not off"); errors = errors + 1; end
+        if (seen_mid_led) begin $display("FAIL: led[7:4] not off"); errors = errors + 1; end
+        if (led[3] !== 1'b0) begin $display("FAIL: led[3] on in C"); errors = errors + 1; end
         if (led[0] !== 1'b1) begin $display("FAIL: lock LED off"); errors = errors + 1; end
 
         errors = errors + mismatches;

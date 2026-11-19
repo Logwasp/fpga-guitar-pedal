@@ -1,6 +1,6 @@
 # FPGA Guitar Pedal: Project Handoff
 
-Last updated: Nov 13, 2026. Due: Dec 9, 2026.
+Last updated: Nov 18, 2026. Due: Dec 9, 2026.
 
 Use this as the source of truth for every build session. Update it when a decision changes, and log the change in `docs/decisions.md`.
 
@@ -94,6 +94,23 @@ Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder.
   - +12 and +18 dB should light led[2] on loud notes and sound distorted.
   - sw[2] should keep the loudest peaks from clipping and light led[1].
 
+### Stage 3a lab test (`stage3a_distortion`)
+
+- Same lab steps and audio setup as Stage 2. Use `set argv stage3a_distortion`. `build_stage.tcl` links the two new files (`rtl/fx_bypass.v`, `rtl/distortion.v`) on its own.
+- **Before recording:** GarageBand Auto Normalize **off**. Set the Scarlett knobs as in Stage 2 (headphone about 3 o'clock, Input 2 gain about 2 o'clock), note the positions, and **don't touch them between takes**. The distortion peaks at −12 dBFS by design, so its takes will be quieter than the clean take. That is expected; don't turn anything up to compensate.
+- **Check led[0] on and led[3] off** with all switches down, then record these takes of the reference clip (whole clip, about 21 s each):
+
+| File | Switches | Listen for |
+|---|---|---|
+| `reports/audio/stage3a_bypass.wav` | all down | Same as Stage 2 passthrough. led[3] off. |
+| `reports/audio/stage3a_dist_x4.wav` | sw[3] | Mild crunch on loud notes, led[3] on. |
+| `reports/audio/stage3a_dist_x32.wav` | sw[3], sw[7:6] | Heavy, compressed distortion with no harsh fizz. |
+| `reports/audio/stage3a_dist_toggle.wav` | start all down; flip sw[3] on and off about every 2 s; then leave sw[3] on and step sw[7:6] through 00, 01, 10, 11 | No clicks or pops at any flip. |
+
+- Also note by ear: whether the distortion is much louder or quieter than the clean sound, and whether the x32 setting hisses badly in the quiet first second (the gate in 3b is meant to fix that).
+- Write down which second each flip happened in the toggle take, if you can. It helps line up the analysis.
+- Commit and push the `.bit` and the two reports as usual (`stage3a_distortion`).
+
 ## Testing locations
 
 | Where | Input | Purpose |
@@ -185,6 +202,8 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 - **Display:** The VGA waveform uses small dual-port RAM buffers rather than a full framebuffer.
 - **Mouse goal:** An XY pad is the realistic target. A basic control panel is a bonus.
 - **Fallback:** Keep the switches working as a backup for the mouse.
+- **Effect bypass (Stage 3):** Each effect runs all the time and goes through its own `fx_bypass`, which crossfades dry to wet over 256 samples (5.8 ms). Fully dry is bit-exact. See `docs/decisions.md`, Nov 18.
+- **Distortion (Stage 3a):** drive ×4 to ×32, cubic soft clip, output peak −12 dBFS, then two one-pole low-pass filters at 5 kHz each.
 - **Clocks (Stage 2):**
   - An MMCM makes MCLK = 22.579206 MHz from the 100 MHz board clock. SCLK = MCLK/8 and LRCK = MCLK/512, so Fs = 44,100.011 Hz.
   - MCLK leaves the chip through ODDRs.
@@ -194,28 +213,36 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 
 ## Controls and LEDs
 
-Current as of Stage 2. Start every test with **all switches down** (bit-exact passthrough).
+Current as of Stage 3a. Rows marked *(3b)* or *(3c)* are assigned but not built yet. Start every test with **all switches down** (bit-exact passthrough). Every effect fades in and out over 5.8 ms when its switch flips, so switching doesn't click.
 
 | Control | Function |
 |---|---|
 | sw[1:0] | Input gain: `00` 0 dB (bypass), `01` +6 dB, `10` +12 dB, `11` +18 dB. Ramps over about 7 ms. |
 | sw[2] | Output limiter on (−1 dBFS ceiling). Off = bit-exact. |
-| sw[15:3] | Unused. **Free for Stage 3.** |
+| sw[3] | Distortion on. |
+| sw[4] | Noise gate on. *(3b)* |
+| sw[5] | Tremolo on. *(3c)* |
+| sw[7:6] | Distortion drive: `00` ×4 (+12 dB), `01` ×8, `10` ×16, `11` ×32 (+30 dB). Ramps over a few ms. |
+| sw[9:8] | Tremolo rate. *(3c)* |
+| sw[15:10] | Unused. |
 | btnC | Reset the audio path. Output is silent for a moment, then passthrough resumes. |
-| btnU, btnL, btnR, btnD | Unused (not in the XDC yet). Free for Stage 3. |
+| btnU, btnL, btnR, btnD | Unused (not in the XDC yet). |
 
 | LED | Meaning |
 |---|---|
 | led[0] | MMCM locked (should be on steadily). |
 | led[1] | Limiter is reducing gain (held on at least 100 ms). |
 | led[2] | Input gain saturated, i.e. clipping at full scale (held on at least 100 ms). |
-| led[7:3] | Off. Free for Stage 3. |
+| led[3] | Distortion on. |
+| led[4] | Noise gate closed. *(3b)* |
+| led[5] | Blinks at the tremolo rate. *(3c)* |
+| led[7:6] | Off. |
 | led[15:8] | Input level meter (before gain): led[8] −42 dBFS, led[9] −36, led[10] −30, led[11] −24, led[12] −18, led[13] −12, led[14] −6, led[15] −1 (near clipping). Updates every 46 ms. |
 
 Planned signal chain:
 
 ```text
-I2S in -> Input gain -> Noise gate -> Distortion -> Wah -> Chorus -> Echo -> Reverb -> Limiter -> I2S out
+I2S in -> Input gain -> Noise gate -> Distortion -> Tremolo -> Wah -> Chorus -> Echo -> Reverb -> Limiter -> I2S out
 ```
 
 ## Hardware limits
@@ -231,7 +258,10 @@ Finish and test each stage before moving to the next.
 
 1. **Setup:** Vivado project, constraints, `top`, and LED test.
 2. **Audio passthrough:** `clock_gen`, `i2s_rx`, `i2s_tx`, `input_gain`, `output_limiter`.
-3. **First effects:** `fx_bypass`, `envelope_follower`, `noise_gate`, `distortion`, `sine_lfo`, `tremolo`.
+3. **First effects,** in three lab builds:
+   - **3a:** `fx_bypass`, `distortion` (`stage3a_distortion`).
+   - **3b:** `envelope_follower`, `noise_gate` (`stage3b_gate`).
+   - **3c:** `sine_lfo`, `tremolo` (`stage3c_tremolo`).
 4. **Waveform display:** `vga_timing`, `waveform_capture`, `waveform_render`.
 5. **Echo:** `delay_memory`, `echo`. This completes the core pedal.
 6. **Mouse control:** `ps2_mouse`, `cursor`, `settings_registers`, `ui_controls`, `param_smoother`, then `ui_render` and `font_rom` if time allows.
@@ -299,6 +329,17 @@ Record these in `docs/report-notes.md` throughout the project:
   - Passthrough vs. the reference clip: no clipping, no added hum, flat frequency response (±0.06 dB from 100 Hz to 5 kHz), noise and distortion 40 dB below the signal, and no dropouts or timing slips (clock drift 0.6 ppm). The only change is a small low-frequency phase lead (about +10° at 80 Hz) from AC coupling in the analog path. Details are in `docs/report-notes.md`.
   - The gain switches step by 6.0 dB as designed (+6.02 and +5.95 dB measured between takes).
   - **GarageBand normalizes on export.** Every recording, and the reference clip, peaks at exactly the same sample value (−0.10 dBFS). Absolute levels between takes can't be compared, so Auto Normalize is off from now on (decision Nov 13).
-  - Still needed: Logan's real-guitar test at home.
-- Behind schedule: the plan had the I2S modules simulated by Nov 10, and they were finished Nov 12. Passthrough works in the lab ahead of the Nov 17 cut-scope check.
-- Next step: Logan does the Stage 2 real-guitar test at home. Stage 3 waits for that.
+- **Stage 2 home test passed (reported Nov 18, 2026):** real guitar through the passthrough at home. **Stage 2 is complete.**
+- Behind schedule: the plan had the I2S modules simulated by Nov 10 (finished Nov 12), and guitar through distortion and tremolo by Nov 17. Stage 3 started Nov 18.
+- **Stage 3 split into 3a, 3b, 3c (Nov 18).** See Build order and `docs/decisions.md`.
+- **Stage 3a (fx_bypass + distortion), simulated, ready for the lab (Nov 18, 2026):**
+  - New modules: `fx_bypass` (5.8 ms dry/wet crossfade) and `distortion` (drive, cubic soft clip, −12 dBFS peak, 2-pole 5 kHz low-pass). `top` wires them between `input_gain` and `output_limiter`. sw[3] and sw[7:6] control the distortion, and led[3] shows when it's on. All 16 switches now go through the synchronizer.
+  - `tb_fx_bypass` and `tb_distortion` pass. Each caught all of its deliberately broken RTL copies (10 in total).
+  - `tb_top` (now 0.5 s of the clip, about 10 minutes) passes:
+    - All switches down: 11,023 frames bit-exact. After btnC: 1,998 frames bit-exact.
+    - Distortion on at ×32: 3,000 frames. After the fade, the output peaks at exactly 2^21 (−12.04 dBFS) and never exceeds it. No jumps that would mean wraparound. led[3] on. sw[7:6] reaches the ×32 drive.
+    - Distortion off: bit-exact again after the 256-frame fade (700 frames checked), and led[3] goes off.
+    - +6 dB with the limiter: unchanged from Stage 2.
+  - All Stage 2 unit benches still pass.
+  - Vivado risks to watch: 7 DSPs expected (the two 24×24 multiplies take 2 DSPs each), no BRAM, and no inferred latches by design. The worst timing path may now be the distortion's clamp after its drive multiply, or the clipper's 27-bit adder. Both have a pipeline register on each side.
+- Next step: Logan builds `stage3a_distortion` in the lab and records the takes in "Stage 3a lab test". Stage 3b waits for the 3a hardware result.

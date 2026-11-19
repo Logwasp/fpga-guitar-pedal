@@ -42,8 +42,8 @@ vvp sim/build/tb_<module>.vvp
 # Compile-check all RTL together
 iverilog -g2012 -Wall -y sim/models -Y .v -o sim/build/all.vvp rtl/*.v
 
-# Full-chain test (Stage 2+): make the clip file first, then run tb_top (about 5 minutes)
-python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.4
+# Full-chain test (Stage 2+): make the clip file first, then run tb_top (about 10 minutes)
+python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.5
 iverilog -g2012 -Wall -y sim/models -Y .v -o sim/build/tb_top.vvp sim/tb_top.v rtl/*.v
 vvp sim/build/tb_top.vvp
 ```

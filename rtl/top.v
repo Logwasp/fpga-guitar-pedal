@@ -1,22 +1,27 @@
 `timescale 1ns / 1ps
 
-// Stage 2: audio passthrough through the Pmod I2S2 on JA.
+// Stage 3a: passthrough plus distortion, through the Pmod I2S2 on JA.
 //
 // Signal path (left input only, copied to both outputs):
-//   i2s_rx (MCLK) -> cdc_sample -> input_gain -> output_limiter (100 MHz)
-//   -> cdc_sample -> i2s_tx (MCLK)
+//   i2s_rx (MCLK) -> cdc_sample -> input_gain -> distortion (with fx_bypass)
+//   -> output_limiter (100 MHz) -> cdc_sample -> i2s_tx (MCLK)
+// The noise gate (3b) goes before the distortion and the tremolo (3c) after it.
 // Output frame n+1 carries input frame n's left sample (fixed one-frame delay).
+// With all switches down the output is bit-exact.
 //
 // Controls:
 //   sw[1:0]  input gain: 00 = 0 dB (bypass), 01 = +6, 10 = +12, 11 = +18 dB
 //   sw[2]    output limiter on (-1 dBFS ceiling)
-//   sw[15:3] unused
+//   sw[3]    distortion on (5.8 ms crossfade)
+//   sw[7:6]  distortion drive: 00 = x4, 01 = x8, 10 = x16, 11 = x32
+//   sw[5:4], sw[15:8] unused (sw[4] gate and sw[5], sw[9:8] tremolo later)
 //   btnC     reset the audio path (clocks restart)
 // LEDs:
 //   led[0]     MMCM locked
 //   led[1]     limiter reducing gain (held on at least 100 ms)
 //   led[2]     input gain saturated (held on at least 100 ms)
-//   led[7:3]   off
+//   led[3]     distortion on (any distortion in the output)
+//   led[7:4]   off
 //   led[15:8]  input level meter: led[8] -42 dBFS ... led[14] -6, led[15] -1
 module top #(
     parameter HOLD_CYCLES  = 10000000,   // LED hold, 100 ms at 100 MHz
@@ -40,15 +45,15 @@ module top #(
     // ---------------- 100 MHz domain inputs ----------------
     // btnC, the switches, and the MMCM lock are asynchronous to clk.
     (* ASYNC_REG = "TRUE" *) reg [1:0] btn_sync = 2'b00;
-    (* ASYNC_REG = "TRUE" *) reg [2:0] sw_meta = 3'd0;
-    (* ASYNC_REG = "TRUE" *) reg [2:0] sw_sync = 3'd0;
+    (* ASYNC_REG = "TRUE" *) reg [15:0] sw_meta = 16'd0;
+    (* ASYNC_REG = "TRUE" *) reg [15:0] sw_sync = 16'd0;
     (* ASYNC_REG = "TRUE" *) reg [1:0] lock_sync = 2'b00;
     reg rst_sys = 1'b1;
 
     wire locked;
     always @(posedge clk) begin
         btn_sync  <= {btn_sync[0], btnC};
-        sw_meta   <= sw[2:0];
+        sw_meta   <= sw;
         sw_sync   <= sw_meta;
         lock_sync <= {lock_sync[0], locked};
         rst_sys   <= btn_sync[1] | ~lock_sync[1];
@@ -98,12 +103,32 @@ module top #(
         .out_valid(gain_valid), .out_data(gain_data), .clipped(gain_clipped)
     );
 
+    // Distortion runs all the time; fx_bypass fades it in and out.
+    wire [23:0] dist_wet;
+    wire        dist_wet_valid;
+
+    distortion distort (
+        .clk(clk), .rst(rst_sys), .drive_sel(sw_sync[7:6]),
+        .in_valid(gain_valid), .in_data(gain_data),
+        .out_valid(dist_wet_valid), .out_data(dist_wet)
+    );
+
+    wire [23:0] dist_data;
+    wire        dist_valid, dist_active;
+
+    fx_bypass dist_bypass (
+        .clk(clk), .rst(rst_sys), .enable(sw_sync[3]),
+        .in_valid(gain_valid), .in_data(gain_data),
+        .wet_valid(dist_wet_valid), .wet_data(dist_wet),
+        .out_valid(dist_valid), .out_data(dist_data), .active(dist_active)
+    );
+
     wire [23:0] lim_data;
     wire        lim_valid, lim_active;
 
     output_limiter limiter (
         .clk(clk), .rst(rst_sys), .enable(sw_sync[2]),
-        .in_valid(gain_valid), .in_data(gain_data),
+        .in_valid(dist_valid), .in_data(dist_data),
         .out_valid(lim_valid), .out_data(lim_data), .active(lim_active)
     );
 
@@ -149,7 +174,8 @@ module top #(
     assign led[0]    = lock_sync[1];
     assign led[1]    = (lim_hold != 32'd0);
     assign led[2]    = (clip_hold != 32'd0);
-    assign led[7:3]  = 5'd0;
+    assign led[3]    = dist_active;
+    assign led[7:4]  = 4'd0;
     assign led[15:8] = meter_bar;
 
 endmodule
