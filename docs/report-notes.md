@@ -30,9 +30,18 @@ _None yet._
 
 ## Issues found on hardware but not in simulation
 
+- **2026-11-18, `distortion` tuning (Stage 3a lab, `stage3a_distortion`):** Built and ran with no RTL changes and met timing (WNS +0.818 ns). The lab recordings showed the board did exactly what the RTL says: a float model of the distortion predicted the RMS change within 0.3 dB (+2.6 vs. +2.4 measured at ×4, +11.6 vs. +11.3 at ×32).
+  - The design was tuned for a full-scale input, but the Pmod's ADC gets the reference clip about 6 dB lower in the lab. At ×4 only 0.2% of samples reached the clipper's limit.
+  - ×32 measured +1.5 dB at 250–500 Hz and −2.3 to −2.7 dB at 0.5–2 kHz relative to clean (the "muddy" sound), and was 11.3 dB louder than bypass. The corrected lab note had predicted about +7 dB at full-scale input.
+  - Other results: no clicks at any of the 6 switch changes in the toggle take. Bypass noise and hum relative to the signal matched Stage 2 (41.8 dB). The quiet first second rose by 21.5 dB at ×32, as designed (the 3b gate is meant for this).
+  - Revision (`stage3a_dist_v2`, Nov 19): it took two test-bench fixes, both Claude's own errors, not RTL bugs. (1) The ceiling check used the current level, but while the level ramps down, the low-pass still carries samples made at the higher level. (2) `tb_top` started its ceiling check after the 256-frame fade, but the level ramp needs about 530 frames to land exactly. The 8 mutations were all caught.
+  - Simulation couldn't catch this, because nothing in the test benches judged the sound. Claude also underestimated the DSP count: it said 7 new, and the build used 8 (10 total), because it forgot `fx_bypass`'s multiply.
+
 _None yet._
 
 ## Places where Logan had to step in or correct the AI
+
+- **2026-11-18, `distortion` sound (Stage 3a lab):** Logan's ear test found the first distortion design poorly tuned: sw[3] alone (×4) "barely did anything", ×8 was hard to notice, and ×32 was "very strong, dark and muddy". Claude's simulations all passed, because they checked that the RTL matched Claude's spec, not that the spec sounded good at the real input level. See the next section for the analysis. Logan approved the three fixes Claude proposed.
 
 - **2026-11-18, Stage 3a lab note (docs):** Claude's lab instructions said the distortion takes would be quieter than the clean take, because the effect peaks at −12 dBFS. Logan pointed out that a level estimate puts them about the same at ×4 and about 7 dB louder in RMS at ×32. Claude checked with a float model on the reference clip (RMS vs. clean: +0.6, +3.5, +5.4, +6.5 dB for ×4 to ×32) and fixed the note. Claude had treated the lower peak level as a lower loudness and ignored how clipping raises the average level, even though its own decision entry said heavy clipping brings the RMS close to the peak.
 

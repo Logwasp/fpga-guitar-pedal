@@ -94,22 +94,27 @@ Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder.
   - +12 and +18 dB should light led[2] on loud notes and sound distorted.
   - sw[2] should keep the loudest peaks from clipping and light led[1].
 
-### Stage 3a lab test (`stage3a_distortion`)
+### Stage 3a revision lab test (`stage3a_dist_v2`)
 
-- Same lab steps and audio setup as Stage 2. Use `set argv stage3a_distortion`. `build_stage.tcl` links the two new files (`rtl/fx_bypass.v`, `rtl/distortion.v`) on its own.
-- **Before recording:** GarageBand Auto Normalize **off**. Set the Scarlett knobs as in Stage 2 (headphone about 3 o'clock, Input 2 gain about 2 o'clock), note the positions, and **don't touch them between takes**. The distortion peaks at −12 dBFS by design, but clipping raises its average level, so it won't sound quieter. Estimated on the reference clip, the RMS level compared with the clean take is about the same at ×4 (+0.6 dB), +3.5 dB at ×8, +5.4 dB at ×16, and about 7 dB louder at ×32 (+6.5 dB). That is expected; don't change any knobs to compensate.
-- **Check led[0] on and led[3] off** with all switches down, then record these takes of the reference clip (whole clip, about 21 s each):
+The first 3a build (`stage3a_distortion`) is done. Its results and the reasons for this revision are in "Current status". This build changes only `rtl/distortion.v`.
+
+- Same lab steps and audio setup as Stage 2. Use `set argv stage3a_dist_v2`.
+- **Before recording:**
+  - GarageBand Auto Normalize **off**.
+  - Scarlett knobs **at the same positions as the first 3a session**, if you noted them (otherwise headphone about 3 o'clock, Input 2 gain about 2 o'clock). Write the positions down and **don't touch them between takes**.
+  - Every distortion setting should now be about 3 dB louder than clean (it was +2.4 to +11.3 dB in the first build).
+- **Check led[0] on and led[3] off** with all switches down, then record these takes of the whole reference clip (about 21 s each). Name the files in GarageBand before exporting.
 
 | File | Switches | Listen for |
 |---|---|---|
-| `reports/audio/stage3a_bypass.wav` | all down | Same as Stage 2 passthrough. led[3] off. |
-| `reports/audio/stage3a_dist_x4.wav` | sw[3] | Mild crunch on loud notes, led[3] on. |
-| `reports/audio/stage3a_dist_x32.wav` | sw[3], sw[7:6] | Heavy, compressed distortion with no harsh fizz. |
-| `reports/audio/stage3a_dist_toggle.wav` | start all down; flip sw[3] on and off about every 2 s; then leave sw[3] on and step sw[7:6] through 00, 01, 10, 11 | No clicks or pops at any flip. |
+| `reports/audio/stage3a_v2_bypass.wav` | all down | Same as before. led[3] off. |
+| `reports/audio/stage3a_v2_x8.wav` | sw[3] | Clearly audible crunch, not just louder. |
+| `reports/audio/stage3a_v2_x16.wav` | sw[3], sw[6] | More distortion than ×8. |
+| `reports/audio/stage3a_v2_x64.wav` | sw[3], sw[6], sw[7] | Heavy distortion, tighter and less muddy than before. |
+| `reports/audio/stage3a_v2_toggle.wav` | start all down; flip sw[3] on and off about every 2 s; then leave sw[3] on and step sw[7:6] through 00, 01, 10, 11 | No clicks, no big level jumps. |
 
-- Also note by ear: whether the distortion is much louder or quieter than the clean sound, and whether the x32 setting hisses badly in the quiet first second (the gate in 3b is meant to fix that).
-- Write down which second each flip happened in the toggle take, if you can. It helps line up the analysis.
-- Commit and push the `.bit` and the two reports as usual (`stage3a_distortion`).
+- Also note by ear: whether ×8 is now noticeable enough, whether the level stays close to the clean sound across all four settings, and whether it still sounds dark or muddy, or now too thin. The 400 Hz high-pass removes some low end on purpose.
+- Commit and push the `.bit` and the two reports as usual (`stage3a_dist_v2`).
 
 ## Testing locations
 
@@ -203,7 +208,7 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 - **Mouse goal:** An XY pad is the realistic target. A basic control panel is a bonus.
 - **Fallback:** Keep the switches working as a backup for the mouse.
 - **Effect bypass (Stage 3):** Each effect runs all the time and goes through its own `fx_bypass`, which crossfades dry to wet over 256 samples (5.8 ms). Fully dry is bit-exact. See `docs/decisions.md`, Nov 18.
-- **Distortion (Stage 3a):** drive ×4 to ×32, cubic soft clip, output peak −12 dBFS, then two one-pole low-pass filters at 5 kHz each.
+- **Distortion (Stage 3a, revised Nov 18):** 400 Hz one-pole high-pass, drive ×8 to ×64, cubic soft clip, an output level per drive (about +3 dB over clean at the lab input level; peaks −13.4 to −20.7 dBFS), then two one-pole low-pass filters at 5 kHz each.
 - **Clocks (Stage 2):**
   - An MMCM makes MCLK = 22.579206 MHz from the 100 MHz board clock. SCLK = MCLK/8 and LRCK = MCLK/512, so Fs = 44,100.011 Hz.
   - MCLK leaves the chip through ODDRs.
@@ -222,7 +227,7 @@ Current as of Stage 3a. Rows marked *(3b)* or *(3c)* are assigned but not built 
 | sw[3] | Distortion on. |
 | sw[4] | Noise gate on. *(3b)* |
 | sw[5] | Tremolo on. *(3c)* |
-| sw[7:6] | Distortion drive: `00` ×4 (+12 dB), `01` ×8, `10` ×16, `11` ×32 (+30 dB). Ramps over a few ms. |
+| sw[7:6] | Distortion drive: `00` ×8 (+18 dB), `01` ×16, `10` ×32, `11` ×64 (+36 dB). The output level drops as the drive rises, so all four sit near the clean level. Ramps over a few ms. |
 | sw[9:8] | Tremolo rate. *(3c)* |
 | sw[15:10] | Unused. |
 | btnC | Reset the audio path. Output is silent for a moment, then passthrough resumes. |
@@ -341,5 +346,18 @@ Record these in `docs/report-notes.md` throughout the project:
     - Distortion off: bit-exact again after the 256-frame fade (700 frames checked), and led[3] goes off.
     - +6 dB with the limiter: unchanged from Stage 2.
   - All Stage 2 unit benches still pass.
-  - Vivado risks to watch: 7 DSPs expected (the two 24×24 multiplies take 2 DSPs each), no BRAM, and no inferred latches by design. The worst timing path may now be the distortion's clamp after its drive multiply, or the clipper's 27-bit adder. Both have a pipeline register on each side.
-- Next step: Logan builds `stage3a_distortion` in the lab and records the takes in "Stage 3a lab test". Stage 3b waits for the 3a hardware result.
+- **Stage 3a first lab build (`stage3a_distortion`, Nov 18, 2026):** built with no RTL changes. Timing met (WNS +0.818 ns, WHS +0.109 ns). The worst path is still `level_meter`. Utilization: 735 LUTs, 728 registers, **10 DSPs** (Claude had estimated 7 new; the real count is 8 new, because `fx_bypass` needs one too), 0 BRAM, 0 latches.
+  - Recordings: `reports/audio/stage3a_bypass.wav`, `stage3a_dist_x4.wav`, `stage3a_dist_x32.wav`, `stage3a_dist_toggle.wav`. There is no separate ×8 take; the toggle take covers it from 7.7 to 9.5 s.
+  - The board matched the RTL: a float model predicted the RMS changes within 0.3 dB. There were no clicks at any of the 6 switch changes, and bypass noise and hum match Stage 2.
+  - **By ear (Logan), the distortion was poorly tuned:** ×4 barely did anything, ×8 was hard to notice, and ×32 was strong but dark and muddy. Measured causes: the FPGA input is about 6 dB below the reference clip, so ×4 clipped only 0.2% of samples. ×32 had low-mid buildup with scooped mids, and was 11.3 dB louder than bypass. Details are in `docs/report-notes.md`.
+- **Stage 3a revision (`stage3a_dist_v2`), simulated, ready for the lab (Nov 19, 2026):**
+  - `distortion` adds a 400 Hz high-pass before the clipper, moves the drive to ×8 to ×64, and sets an output level per drive. See `docs/decisions.md`, "Stage 3a distortion revised after the first lab test".
+  - `tb_distortion` passes:
+    - It matches a double-precision model of the documented chain within its error bound (worst 8.0 LSB at ×64), and an integer model word for word.
+    - Its frequency response at ×8 matches the formulas within 0.1%.
+    - No output ever exceeds the ceiling.
+    - The drive and level ramps land within 1% by 7.4 ms and exactly by 12 ms.
+    - It caught all 8 deliberately broken RTL copies.
+  - `tb_top` passes: bit-exact bypass (11,023 + 1,998 frames), ×64 peaking at exactly its 771,200 ceiling (−20.7 dBFS) with no jumps, bit-exact again after turning it off, and the gain and limiter phase.
+  - Vivado risks: expect **13 DSPs**, 3 more than the first build (the 33×18 high-pass multiply takes 2, and the level multiply 1; the drive multiply still fits one at 25×18). No BRAM, and no latches by design. The longest new logic is the high-pass's 33-bit subtract, which has a register on each side.
+- Next step: Logan builds `stage3a_dist_v2` and records the takes in "Stage 3a revision lab test". Stage 3b waits for the 3a hardware result.

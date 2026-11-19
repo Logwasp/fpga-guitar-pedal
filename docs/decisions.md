@@ -13,6 +13,20 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-11-18: Stage 3a distortion revised after the first lab test
+- **Decision:**
+  - **Drive range** moves up one step: sw[7:6] = 00 ×8, 01 ×16, 10 ×32, 11 ×64 (was ×4 to ×32). The drive is now Q8.10 so ×64 still fits an 18-bit multiplier input.
+  - **High-pass before the clipper:** one pole at 400 Hz, so the low strings don't swamp the clipper.
+  - **Output level per drive setting,** ramped with the drive: 0.214, 0.143, 0.109, 0.092 of the clipper's full output. Each sets the RMS about 3 dB above clean at the Stage 3a lab input level, and the effect peaks at −13.4 dBFS (×8) down to −20.7 dBFS (×64). Replaces the fixed 1/4 level (−12 dBFS peak).
+  - The 5 kHz two-pole low-pass is unchanged. Raise it only if the revised build still sounds dark.
+  - Rebuild as `stage3a_dist_v2`.
+- **Why:** In the first lab build (`stage3a_distortion`), Logan heard sw[3] (×4) barely do anything, ×8 hard to notice, and ×32 very strong, dark, and muddy. The recordings matched the RTL's float model within 0.3 dB, so the hardware was fine and the design choices were wrong:
+  - The signal reaches the FPGA about 6 dB below the reference clip, so at ×4 only 0.2% of samples reached the clipping point (+2.4 dB RMS, mostly just louder).
+  - At ×32 the 250–500 Hz band rose 1.5 dB and 0.5–2 kHz fell 2.3–2.7 dB, which explains the mud.
+  - ×32 was 11.3 dB louder than bypass.
+  - In the model, the high-pass brings ×32's 0.5–2 kHz back to clean levels. Logan approved all three changes.
+- **Replaces:** The drive range and fixed −12 dBFS level in "Stage 3a distortion design" below. The crossfade bypass and the low-pass are kept.
+
 ### 2026-11-18: Stage 3a distortion design
 - **Decision:**
   - Every effect is bypassed through its own `fx_bypass`, which crossfades dry to wet linearly over 256 samples (5.8 ms). At the dry end the output is the dry sample exactly, at the wet end it is the wet sample exactly, and in between it always lies between the two, so it can't overflow. The effect itself keeps running while bypassed, so its filters are settled when it is turned on.

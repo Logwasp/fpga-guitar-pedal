@@ -15,9 +15,11 @@
 //      previous frame, bit-exact, for 0.25 s of the clip (includes its -0.1 dBFS
 //      peak). Meter and lock LEDs are checked.
 //   B. btnC press: clocks restart, then bit-exact passthrough again.
-//   D. sw[3] = 1 (distortion), sw[7:6] = 11 (x32 drive): after the 256-sample
-//      fade, output within +/-2^21 (-12 dBFS); never a jump that would mean
-//      wraparound; reaches near 2^21; differs from the input; led[3] on.
+//   D. sw[3] = 1 (distortion), sw[7:6] = 11 (x64 drive): once the 256-sample
+//      fade and the drive and level ramps are done (600 frames), output within
+//      the x64 ceiling (771,200, -20.7 dBFS); never a jump
+//      that would mean wraparound; reaches near the ceiling; differs from the
+//      input; led[3] on.
 //   E. sw[3] = 0: after the fade, bit-exact passthrough again, led[3] off.
 //   C. sw[1:0] = 01 (+6 dB) and sw[2] = 1 (limiter): output never over -1 dBFS,
 //      L = R, the gain is applied, and the limiter and clip LEDs light.
@@ -35,7 +37,8 @@ module tb_top;
     localparam integer N_E     = 1000;
     localparam integer N_C     = 3000;
     localparam integer FADE    = 300;            // fx_bypass fade is 256 frames
-    localparam integer WET_MAX = 2097152;        // distortion ceiling, 2^21
+    localparam integer SETTLE  = 600;            // drive and level ramps land exactly by ~530
+    localparam integer WET_MAX = 771200;         // x64 distortion ceiling, 6025 * 128
     localparam integer JUMP    = 4194304;        // 2^22: a wrap would jump ~2^24
 
     reg         clk = 1'b0;
@@ -173,7 +176,8 @@ module tb_top;
     // ======================= Output checks =======================
     // mode 0: bit-exact passthrough with a one-frame delay.
     // mode 1: limited (+6 dB and limiter): within the ceiling, L = R.
-    // mode 2: distortion: bounded after fade_end, no wraparound jumps.
+    // mode 2: distortion: bounded after fade_end (fade and ramps done), no
+    //         wraparound jumps.
     // mode 3: distortion fading out: bit-exact from exact_from on.
     integer mode = 0;
     integer checked = 0, mismatches = 0, differs = 0;
@@ -216,7 +220,7 @@ module tb_top;
                 if (adc_frame >= fade_end && mag > d_peak) d_peak = mag;
                 if (adc_frame >= fade_end && mag > WET_MAX) begin
                     d_over = d_over + 1;
-                    if (d_over <= 5) $display("FAIL: distortion output %0d over 2^21 in frame %0d", $signed(dac_l), adc_frame);
+                    if (d_over <= 5) $display("FAIL: distortion output %0d over the ceiling in frame %0d", $signed(dac_l), adc_frame);
                 end
                 if (have_prev) begin
                     jmp = $signed(dac_l) - prev_out;
@@ -311,9 +315,9 @@ module tb_top;
         if (checked - n_a < N_B - 3) begin $display("FAIL: too few frames checked in B"); errors = errors + 1; end
         if (seen_dist_led) begin $display("FAIL: led[3] lit with distortion off"); errors = errors + 1; end
 
-        // ---- D: distortion on, x32 drive ----
+        // ---- D: distortion on, x64 drive ----
         sw[3] = 1'b1; sw[7:6] = 2'b11;
-        fade_end = adc_frame + FADE;
+        fade_end = adc_frame + SETTLE;
         mode = 2;
         wait (adc_frame == N_B + N_D);
         $display("D: %0d frames, %0d differ from the input, peak after fade %0d (ceiling %0d), %0d over, %0d jumps",
@@ -322,7 +326,7 @@ module tb_top;
         if (d_differs < N_D / 2) begin $display("FAIL: distortion not applied in D"); errors = errors + 1; end
         if (d_peak < WET_MAX * 7 / 10) begin $display("FAIL: distortion never neared its ceiling"); errors = errors + 1; end
         if (led[3] !== 1'b1) begin $display("FAIL: led[3] off with distortion on"); errors = errors + 1; end
-        if (dut.distort.drive !== 18'sd65536) begin $display("FAIL: sw[7:6] did not set x32 drive"); errors = errors + 1; end
+        if (dut.distort.drive !== 18'sd65536) begin $display("FAIL: sw[7:6] did not set x64 drive"); errors = errors + 1; end
         errors = errors + d_over + d_jumps;
 
         // ---- E: distortion off, back to bit-exact after the fade ----
