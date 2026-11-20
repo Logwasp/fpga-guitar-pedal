@@ -360,4 +360,13 @@ Record these in `docs/report-notes.md` throughout the project:
     - It caught all 8 deliberately broken RTL copies.
   - `tb_top` passes: bit-exact bypass (11,023 + 1,998 frames), ×64 peaking at exactly its 771,200 ceiling (−20.7 dBFS) with no jumps, bit-exact again after turning it off, and the gain and limiter phase.
   - Vivado risks: expect **13 DSPs**, 3 more than the first build (the 33×18 high-pass multiply takes 2, and the level multiply 1; the drive multiply still fits one at 25×18). No BRAM, and no latches by design. The longest new logic is the high-pass's 33-bit subtract, which has a register on each side.
-- Next step: Logan builds `stage3a_dist_v2` and records the takes in "Stage 3a revision lab test". Stage 3b waits for the 3a hardware result.
+- **Stage 3a revision lab build (`stage3a_dist_v2`, Nov 20, 2026):** built with no RTL changes. Timing met (WNS +0.539 ns). The worst path is still `level_meter`'s bar calculation, now with 0.28 ns less margin. Utilization: 1,046 LUTs, 862 registers, **11 DSPs** (Claude had predicted 13), 0 BRAM, 0 latches.
+  - Recordings: `reports/audio/stage3a_v2_bypass.wav`, `stage3a_v2_x8.wav`, `stage3a_v2_x16.wav`, `stage3a_v2_x64.wav`, `stage3a_v2_toggle.wav`. The Scarlett knobs matched the first session (bypass gain vs. the reference: −4.43 dB, against −4.57 dB before).
+  - **Level:** ×8, ×16, and ×64 measure +3.0, +3.1, and +3.1 dB RMS over bypass. The design target was +3.0 dB for each. The first build ranged from +2.4 to +11.3 dB.
+  - **Drive:** at the lab input level (fitted at −6.0 to −6.5 dB below the clip), ×8 clips 1.1% of samples, ×16 5.9%, and ×64 32.5%. The first build's lowest setting clipped 0.2%.
+  - **Tone at ×64** (band share vs. clean): 0.5–1 kHz −7.2 dB (clean −6.8, first build ×32 −9.1), and 1–2 kHz −11.1 (clean −10.6, first build −13.3). The scooped mids are gone. Below 250 Hz is 2.6–5 dB lower than clean, from the high-pass, so it's tighter and thinner.
+  - **Hiss:** in the quiet first second, ×64 is at −56.3 dBFS, against −46.0 at the first build's ×32, so about 10 dB less hiss. ×8 is at the bypass floor, and its 60 Hz hum is 8.5 dB below bypass because the high-pass cuts it.
+  - **No clipping:** the peaks run from −10.6 dBFS (×8) to −16.8 dBFS (×64).
+  - **Toggle take:** no click at any sw[3] flip. There is one smooth 0.4 ms bend at 7.26 s, at the ×8 to ×16 step, at −47 dBFS against a −34 dBFS signal, and nothing like it in the steady takes. It may be the corner where the drive ramp starts. Logan can't hear it, so the ramp stays as is.
+  - **By ear (Logan, Nov 20):** sounds much better in general, and ×8 is noticeable. The distortion is audible when it switches on, which is expected: the effect fades in over 5.8 ms. No tick heard.
+- Next step: put `stage3a_dist_v2` in the flash (`vivado/stage3a_dist_v2.mcs`, made by the lab build) and do the real-guitar test at home. Stage 3b waits for that.
