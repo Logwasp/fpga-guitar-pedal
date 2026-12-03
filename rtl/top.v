@@ -1,11 +1,12 @@
 `timescale 1ns / 1ps
 
-// Stage 3a: passthrough plus distortion, through the Pmod I2S2 on JA.
+// Stage 3c: passthrough, noise gate, distortion, and tremolo, through the
+// Pmod I2S2 on JA. (3b and 3c are built and tested together.)
 //
 // Signal path (left input only, copied to both outputs):
-//   i2s_rx (MCLK) -> cdc_sample -> input_gain -> distortion (with fx_bypass)
-//   -> output_limiter (100 MHz) -> cdc_sample -> i2s_tx (MCLK)
-// The noise gate (3b) goes before the distortion and the tremolo (3c) after it.
+//   i2s_rx (MCLK) -> cdc_sample -> input_gain -> noise_gate -> distortion
+//   -> tremolo -> output_limiter (100 MHz) -> cdc_sample -> i2s_tx (MCLK)
+// Each effect runs all the time and goes through its own fx_bypass.
 // Output frame n+1 carries input frame n's left sample (fixed one-frame delay).
 // With all switches down the output is bit-exact.
 //
@@ -13,15 +14,21 @@
 //   sw[1:0]  input gain: 00 = 0 dB (bypass), 01 = +6, 10 = +12, 11 = +18 dB
 //   sw[2]    output limiter on (-1 dBFS ceiling)
 //   sw[3]    distortion on (5.8 ms crossfade)
-//   sw[7:6]  distortion drive: 00 = x4, 01 = x8, 10 = x16, 11 = x32
-//   sw[5:4], sw[15:8] unused (sw[4] gate and sw[5], sw[9:8] tremolo later)
+//   sw[4]    noise gate on (5.8 ms crossfade)
+//   sw[5]    tremolo on (5.8 ms crossfade)
+//   sw[7:6]  distortion drive: 00 = x8, 01 = x16, 10 = x32, 11 = x64
+//   sw[9:8]  tremolo rate: 00 = 1.5 Hz, 01 = 3 Hz, 10 = 5 Hz, 11 = 8 Hz
+//   sw[15:10] unused
 //   btnC     reset the audio path (clocks restart)
 // LEDs:
 //   led[0]     MMCM locked
 //   led[1]     limiter reducing gain (held on at least 100 ms)
 //   led[2]     input gain saturated (held on at least 100 ms)
 //   led[3]     distortion on (any distortion in the output)
-//   led[7:4]   off
+//   led[4]     noise gate on and closed
+//   led[5]     tremolo on: lit during the LFO's louder half, so it blinks at
+//              the tremolo rate
+//   led[7:6]   off
 //   led[15:8]  input level meter: led[8] -42 dBFS ... led[14] -6, led[15] -1
 module top #(
     parameter HOLD_CYCLES  = 10000000,   // LED hold, 100 ms at 100 MHz
@@ -103,13 +110,32 @@ module top #(
         .out_valid(gain_valid), .out_data(gain_data), .clipped(gain_clipped)
     );
 
-    // Distortion runs all the time; fx_bypass fades it in and out.
+    // Each effect runs all the time; its fx_bypass fades it in and out.
+    wire [23:0] gate_wet;
+    wire        gate_wet_valid, gate_closed;
+
+    noise_gate gate (
+        .clk(clk), .rst(rst_sys),
+        .in_valid(gain_valid), .in_data(gain_data),
+        .out_valid(gate_wet_valid), .out_data(gate_wet), .closed(gate_closed)
+    );
+
+    wire [23:0] gate_data;
+    wire        gate_valid, gate_active;
+
+    fx_bypass gate_bypass (
+        .clk(clk), .rst(rst_sys), .enable(sw_sync[4]),
+        .in_valid(gain_valid), .in_data(gain_data),
+        .wet_valid(gate_wet_valid), .wet_data(gate_wet),
+        .out_valid(gate_valid), .out_data(gate_data), .active(gate_active)
+    );
+
     wire [23:0] dist_wet;
     wire        dist_wet_valid;
 
     distortion distort (
         .clk(clk), .rst(rst_sys), .drive_sel(sw_sync[7:6]),
-        .in_valid(gain_valid), .in_data(gain_data),
+        .in_valid(gate_valid), .in_data(gate_data),
         .out_valid(dist_wet_valid), .out_data(dist_wet)
     );
 
@@ -118,9 +144,28 @@ module top #(
 
     fx_bypass dist_bypass (
         .clk(clk), .rst(rst_sys), .enable(sw_sync[3]),
-        .in_valid(gain_valid), .in_data(gain_data),
+        .in_valid(gate_valid), .in_data(gate_data),
         .wet_valid(dist_wet_valid), .wet_data(dist_wet),
         .out_valid(dist_valid), .out_data(dist_data), .active(dist_active)
+    );
+
+    wire [23:0] trem_wet;
+    wire        trem_wet_valid, trem_lfo_high;
+
+    tremolo trem (
+        .clk(clk), .rst(rst_sys), .rate_sel(sw_sync[9:8]),
+        .in_valid(dist_valid), .in_data(dist_data),
+        .out_valid(trem_wet_valid), .out_data(trem_wet), .lfo_high(trem_lfo_high)
+    );
+
+    wire [23:0] trem_data;
+    wire        trem_valid, trem_active;
+
+    fx_bypass trem_bypass (
+        .clk(clk), .rst(rst_sys), .enable(sw_sync[5]),
+        .in_valid(dist_valid), .in_data(dist_data),
+        .wet_valid(trem_wet_valid), .wet_data(trem_wet),
+        .out_valid(trem_valid), .out_data(trem_data), .active(trem_active)
     );
 
     wire [23:0] lim_data;
@@ -128,7 +173,7 @@ module top #(
 
     output_limiter limiter (
         .clk(clk), .rst(rst_sys), .enable(sw_sync[2]),
-        .in_valid(dist_valid), .in_data(dist_data),
+        .in_valid(trem_valid), .in_data(trem_data),
         .out_valid(lim_valid), .out_data(lim_data), .active(lim_active)
     );
 
@@ -175,7 +220,9 @@ module top #(
     assign led[1]    = (lim_hold != 32'd0);
     assign led[2]    = (clip_hold != 32'd0);
     assign led[3]    = dist_active;
-    assign led[7:4]  = 4'd0;
+    assign led[4]    = gate_active & gate_closed;
+    assign led[5]    = trem_active & trem_lfo_high;
+    assign led[7:6]  = 2'd0;
     assign led[15:8] = meter_bar;
 
 endmodule

@@ -1,6 +1,7 @@
 `timescale 1ns / 1ps
 
-// Full-chain test bench for top (Stage 3a: passthrough and distortion).
+// Full-chain test bench for top (Stage 3c: passthrough, gate, distortion,
+// tremolo).
 //
 // A CS5343 model plays part of the reference clip into ja_ad_sdout, and a
 // CS4344 model decodes ja_da_sdin. Both models follow the datasheet spec in
@@ -8,7 +9,7 @@
 // carries different data (the inverted clip) to prove only left is used.
 //
 // Make the clip file first (from the repo root):
-//   python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.5
+//   python3 scripts/wav_to_hex.py sim/clips/reference_clean.wav sim/build/ref_clip.hex 17.32 0.6
 //
 // Phases:
 //   A. All switches down: both outputs equal the input left sample from the
@@ -23,6 +24,18 @@
 //   E. sw[3] = 0: after the fade, bit-exact passthrough again, led[3] off.
 //   C. sw[1:0] = 01 (+6 dB) and sw[2] = 1 (limiter): output never over -1 dBFS,
 //      L = R, the gain is applied, and the limiter and clip LEDs light.
+//   G. sw[2:0] back down; sw[4] = 1 (gate) and sw[9:8] = 11 held through a
+//      btnC press. The ADC sends silence for the first 50 frames: the closed
+//      gate keeps the output at 0 and led[4] lights. Then the clip opens the
+//      gate: the output never exceeds the input during the fades, it is
+//      bit-exact once they are done, and led[4] goes off.
+//   T. sw[5] = 1 (tremolo, 8 Hz, gate still on): after the fade, out / in stays
+//      between 0.25 and 1 and swings across that range (the LFO passes its
+//      peak and its trough), sw[9:8] reaches the 8 Hz increment, and led[5]
+//      is lit during the louder half and dark during the quieter half.
+//   U. sw[5] = 0: after the fade, bit-exact again, led[5] off.
+// led[4] and led[5] stay off while their effects are off (phases A to C), and
+// led[7:6] stay off throughout.
 // Pin checks: MCLK = 512 and SCLK = 64 rising edges per LRCK period on both
 // rows, D/A and A/D pins identical, and the CS4344 setup/hold/LRCK timing.
 module tb_top;
@@ -30,12 +43,16 @@ module tb_top;
     localparam real    MCLK_NS = 10.0 * 9 * 31.125 / 63.25;
     localparam real    SCLK_NS = 8.0 * MCLK_NS;
     localparam integer CEIL    = 7476354;
-    localparam integer NCLIP   = 22050;          // 0.5 s
+    localparam integer NCLIP   = 26460;          // 0.6 s
     localparam integer N_A     = 11025;          // 0.25 s
     localparam integer N_B     = 2000;
     localparam integer N_D     = 3000;
     localparam integer N_E     = 1000;
     localparam integer N_C     = 3000;
+    localparam integer N_G     = 1200;
+    localparam integer N_T     = 3300;
+    localparam integer N_U     = 1000;
+    localparam integer QUIET_N = 50;             // silent frames at the start of G
     localparam integer FADE    = 300;            // fx_bypass fade is 256 frames
     localparam integer SETTLE  = 600;            // drive and level ramps land exactly by ~530
     localparam integer WET_MAX = 771200;         // x64 distortion ceiling, 6025 * 128
@@ -71,6 +88,7 @@ module tb_top;
 
     integer adc_frame = -1;     // frame being sent (starts at a left half)
     integer adc_base = 0;       // clip index of adc_frame 0
+    integer silent_until = -1;  // frames before this one are sent as 0
     integer rise_k = 0;
     reg     lrck_at_rise = 1'b1;
     integer k_next, idx;
@@ -82,7 +100,9 @@ module tb_top;
         integer ix;
         begin
             ix = adc_base + f;
-            if (k >= 2 && k <= 25 && f >= 0 && ix < NCLIP)
+            if (k >= 2 && k <= 25 && f >= 0 && f < silent_until)
+                bit_for = 1'b0;
+            else if (k >= 2 && k <= 25 && f >= 0 && ix < NCLIP)
                 bit_for = ch ? ~clip[ix][25 - k] : clip[ix][25 - k];
             else
                 bit_for = 1'bx;
@@ -178,12 +198,18 @@ module tb_top;
     // mode 1: limited (+6 dB and limiter): within the ceiling, L = R.
     // mode 2: distortion: bounded after fade_end (fade and ramps done), no
     //         wraparound jumps.
-    // mode 3: distortion fading out: bit-exact from exact_from on.
+    // mode 3: an effect fading out: bit-exact from exact_from on.
+    // mode 4: gate fading in: between 0 and the input, bit-exact from
+    //         exact_from on.
+    // mode 5: tremolo: from fade_end on, between 0.25 and 1 times the input.
+    // mode 6: nothing checked (during a reset).
     integer mode = 0;
     integer checked = 0, mismatches = 0, differs = 0;
     integer fade_end = 0, exact_from = 0;
     integer d_frames = 0, d_differs = 0, d_peak = 0, d_over = 0, d_jumps = 0, e_checked = 0;
     integer prev_out = 0, mag, jmp;
+    integer g_checked = 0, g_over = 0, t_frames = 0, t_bad = 0;
+    real    ratio, r_min = 10.0, r_max = -10.0;
     reg     have_prev = 1'b0;
     integer warm = 2;      // frames after a clock restart that may be 0
     reg [23:0] exp_w;
@@ -193,7 +219,7 @@ module tb_top;
         if (dac_l_new) begin
             dac_l_new = 1'b0;
             idx = adc_base + adc_frame - 1;
-            exp_w = (adc_frame >= warm && idx < NCLIP) ? clip[idx] : 24'd0;
+            exp_w = (adc_frame >= warm && idx < NCLIP && adc_frame - 1 >= silent_until) ? clip[idx] : 24'd0;
             if (mode == 0 && adc_frame >= 0 && adc_frame < warm) begin
                 if (dac_l !== 24'd0) begin
                     $display("FAIL: left %h in warm-up frame %0d, expected 0", dac_l, adc_frame);
@@ -231,6 +257,32 @@ module tb_top;
                     end
                 end
                 prev_out = $signed(dac_l); have_prev = 1'b1;
+            end else if (mode == 4 && adc_frame >= 0) begin
+                if (adc_frame >= exact_from) begin
+                    g_checked = g_checked + 1;
+                    if (dac_l !== exp_w) begin
+                        mismatches = mismatches + 1;
+                        if (mismatches <= 10)
+                            $display("FAIL: gate open, frame %0d got %h expected %h", adc_frame, dac_l, exp_w);
+                    end
+                end else if (($signed(exp_w) >= 0 && ($signed(dac_l) < 0 || $signed(dac_l) > $signed(exp_w))) ||
+                             ($signed(exp_w) <  0 && ($signed(dac_l) > 0 || $signed(dac_l) < $signed(exp_w)))) begin
+                    g_over = g_over + 1;
+                    if (g_over <= 5) $display("FAIL: gate output %0d not between 0 and the input %0d in frame %0d",
+                                              $signed(dac_l), $signed(exp_w), adc_frame);
+                end
+            end else if (mode == 5 && adc_frame >= fade_end) begin
+                mag = $signed(exp_w);
+                if (mag >= 65536 || mag <= -65536) begin
+                    t_frames = t_frames + 1;
+                    ratio = $itor($signed(dac_l)) / $itor(mag);
+                    if (ratio < r_min) r_min = ratio;
+                    if (ratio > r_max) r_max = ratio;
+                    if (ratio < 0.2499 || ratio > 1.0) begin
+                        t_bad = t_bad + 1;
+                        if (t_bad <= 5) $display("FAIL: tremolo out/in %f in frame %0d", ratio, adc_frame);
+                    end
+                end
             end else if (mode == 3 && adc_frame >= exact_from) begin
                 e_checked = e_checked + 1;
                 if (dac_l !== exp_w) begin
@@ -252,14 +304,17 @@ module tb_top;
 
     // LED monitors.
     reg seen_lim = 1'b0, seen_clip = 1'b0, seen_top = 1'b0, seen_meter = 1'b0, seen_mid_led = 1'b0;
-    reg seen_dist_led = 1'b0;
+    reg seen_dist_led = 1'b0, seen_gate_led = 1'b0, seen_trem_on = 1'b0, seen_trem_off = 1'b0;
     always @(posedge clk) begin
         if (led[1]) seen_lim = 1'b1;
         if (led[2]) seen_clip = 1'b1;
         if (led[15]) seen_top = 1'b1;
         if (led[8]) seen_meter = 1'b1;
         if (led[3]) seen_dist_led = 1'b1;
-        if (led[7:4] != 4'd0) seen_mid_led = 1'b1;
+        if (led[4]) seen_gate_led = 1'b1;
+        if (led[5]) seen_trem_on = 1'b1;
+        if (dut.trem_active && !led[5]) seen_trem_off = 1'b1;
+        if (led[7:6] != 2'd0) seen_mid_led = 1'b1;
     end
 
     // Restart the ADC model's frame count after the clocks restart.
@@ -314,6 +369,7 @@ module tb_top;
         $display("B: %0d frames checked after reset, %0d mismatches", checked - n_a, mismatches);
         if (checked - n_a < N_B - 3) begin $display("FAIL: too few frames checked in B"); errors = errors + 1; end
         if (seen_dist_led) begin $display("FAIL: led[3] lit with distortion off"); errors = errors + 1; end
+        if (seen_gate_led || seen_trem_on) begin $display("FAIL: led[4] or led[5] lit with the gate and tremolo off"); errors = errors + 1; end
 
         // ---- D: distortion on, x64 drive ----
         sw[3] = 1'b1; sw[7:6] = 2'b11;
@@ -338,6 +394,7 @@ module tb_top;
         if (e_checked < N_E - FADE - 3) begin $display("FAIL: too few frames checked in E"); errors = errors + 1; end
         if (led[3] !== 1'b0) begin $display("FAIL: led[3] still on after distortion off"); errors = errors + 1; end
         sw[7:6] = 2'b00;
+        if (seen_gate_led || seen_trem_on) begin $display("FAIL: led[4] or led[5] lit in D or E"); errors = errors + 1; end
 
         // ---- C: +6 dB and limiter ----
         sw[1:0] = 2'b01; sw[2] = 1'b1;
@@ -347,8 +404,58 @@ module tb_top;
         if (differs < N_C / 2) begin $display("FAIL: gain not applied in C"); errors = errors + 1; end
         if (!seen_lim)  begin $display("FAIL: limiter LED never lit"); errors = errors + 1; end
         if (!seen_clip) begin $display("FAIL: gain clip LED never lit"); errors = errors + 1; end
-        if (seen_mid_led) begin $display("FAIL: led[7:4] not off"); errors = errors + 1; end
         if (led[3] !== 1'b0) begin $display("FAIL: led[3] on in C"); errors = errors + 1; end
+        if (seen_gate_led || seen_trem_on) begin $display("FAIL: led[4] or led[5] lit in A to C"); errors = errors + 1; end
+        sw[2:0] = 3'b000;
+
+        // ---- G: gate on through a btnC reset; silence, then the clip ----
+        sw[4] = 1'b1; sw[9:8] = 2'b11;
+        pins_on = 1'b0; pins_armed = 1'b0; timing_on = 1'b0;
+        mode = 6;   // nothing checked during the reset
+        btnC = 1'b1;
+        repeat (50) @(posedge clk);
+        restart_model(N_A + 2 + N_B + N_D + N_E + N_C + 2);
+        silent_until = QUIET_N;
+        btnC = 1'b0;
+        wait (dut.rst_mclk === 1'b0);
+        pins_on = 1'b1; timing_on = 1'b1;
+        exact_from = QUIET_N + 400;
+        mode = 4;
+        wait (adc_frame == QUIET_N);
+        if (led[4] !== 1'b1) begin $display("FAIL: led[4] off while the gate is closed on silence"); errors = errors + 1; end
+        wait (adc_frame == N_G);
+        $display("G: %0d frames bit-exact checked with the gate open, %0d mismatches so far, %0d over the input",
+                 g_checked, mismatches, g_over);
+        if (g_checked < N_G - QUIET_N - 400 - 3) begin $display("FAIL: too few frames checked in G"); errors = errors + 1; end
+        if (!seen_gate_led) begin $display("FAIL: led[4] never lit"); errors = errors + 1; end
+        if (led[4] !== 1'b0) begin $display("FAIL: led[4] still on with the gate open"); errors = errors + 1; end
+        if (dut.gate_active !== 1'b1) begin $display("FAIL: gate not active with sw[4] on"); errors = errors + 1; end
+        errors = errors + g_over;
+
+        // ---- T: tremolo on, 8 Hz ----
+        sw[5] = 1'b1;
+        fade_end = adc_frame + FADE;
+        mode = 5;
+        wait (adc_frame == N_G + N_T);
+        $display("T: %0d frames, out/in %f .. %f, %0d outside 0.25 .. 1, led[5] lit %b, dark %b",
+                 t_frames, r_min, r_max, t_bad, seen_trem_on, seen_trem_off);
+        if (t_frames < 1000) begin $display("FAIL: too few frames in T"); errors = errors + 1; end
+        if (r_min > 0.30 || r_max < 0.95) begin $display("FAIL: tremolo did not swing from about 0.25 to 1"); errors = errors + 1; end
+        if (!seen_trem_on || !seen_trem_off) begin $display("FAIL: led[5] did not blink"); errors = errors + 1; end
+        if (dut.trem.lfo.inc !== 32'd779132) begin $display("FAIL: sw[9:8] did not set the 8 Hz rate"); errors = errors + 1; end
+        errors = errors + t_bad;
+
+        // ---- U: tremolo off, bit-exact after the fade ----
+        sw[5] = 1'b0;
+        e_checked = 0;
+        exact_from = adc_frame + FADE;
+        mode = 3;
+        wait (adc_frame == N_G + N_T + N_U);
+        $display("U: %0d frames checked after the tremolo fade-out, %0d mismatches so far", e_checked, mismatches);
+        if (e_checked < N_U - FADE - 3) begin $display("FAIL: too few frames checked in U"); errors = errors + 1; end
+        if (led[5] !== 1'b0) begin $display("FAIL: led[5] on with the tremolo off"); errors = errors + 1; end
+
+        if (seen_mid_led) begin $display("FAIL: led[7:6] not off"); errors = errors + 1; end
         if (led[0] !== 1'b1) begin $display("FAIL: lock LED off"); errors = errors + 1; end
 
         errors = errors + mismatches;

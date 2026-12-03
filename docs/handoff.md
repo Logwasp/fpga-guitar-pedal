@@ -1,6 +1,6 @@
 # FPGA Guitar Pedal: Project Handoff
 
-Last updated: Nov 18, 2026. Due: Dec 9, 2026.
+Last updated: Dec 2, 2026. Due: Dec 9, 2026.
 
 Use this as the source of truth for every build session. Update it when a decision changes, and log the change in `docs/decisions.md`.
 
@@ -116,6 +116,32 @@ The first 3a build (`stage3a_distortion`) is done. Its results and the reasons f
 - Also note by ear: whether ×8 is now noticeable enough, whether the level stays close to the clean sound across all four settings, and whether it still sounds dark or muddy, or now too thin. The 400 Hz high-pass removes some low end on purpose.
 - Commit and push the `.bit` and the two reports as usual (`stage3a_dist_v2`).
 
+### Stage 3c lab test (`stage3c_gate_tremolo`)
+
+This build adds the noise gate (3b) and the tremolo (3c) together. Each has its own switch and fades in and out on its own, so if one misbehaves, leave its switch down and test the other.
+
+- Same lab steps and audio setup as before. Use `set argv stage3c_gate_tremolo`. `build_stage.tcl` links the four new `rtl/` files on its own.
+- **Before recording:** GarageBand Auto Normalize **off**, Scarlett knobs at the **same positions as the 3a sessions** (headphone about 3 o'clock, Input 2 gain about 2 o'clock). Don't touch them between takes. Keep **sw[1:0] down** (0 dB input gain) for every take: the gate's levels are fixed, so extra input gain raises the noise above them.
+- **Check led[0] on and led[3], led[4], led[5] off** with all switches down. Then record these takes of the whole reference clip (about 21 s each):
+
+| File | Switches | Listen and look for |
+|---|---|---|
+| `reports/audio/stage3c_bypass.wav` | all down | Same as before. |
+| `reports/audio/stage3c_gate.wav` | sw[4] | The quiet first second is silent and led[4] is on. The gate may open briefly on the small noises before the first note (about 1–2 s into the clip). Notes start cleanly and their tails fade out instead of being cut off. |
+| `reports/audio/stage3c_x64_gate.wav` | sw[3], sw[7:6], sw[4] | Heavy distortion, but the hiss in the quiet first second and between phrases is gone. |
+| `reports/audio/stage3c_x64_nogate.wav` | sw[3], sw[7:6] | Same as the 3a ×64 take: hiss in the quiet first second. For comparison. |
+| `reports/audio/stage3c_trem_slow.wav` | sw[5] (sw[9:8] down) | Slow, smooth volume swell at 1.5 Hz. led[5] blinks at the same rate. |
+| `reports/audio/stage3c_trem_fast.wav` | sw[5], sw[9:8] | Fast 8 Hz throb. led[5] blinks fast. |
+| `reports/audio/stage3c_toggle.wav` | start all down; flip sw[4] on and off about every 2 s, then sw[5] on and off about every 2 s; then leave sw[5] on and step sw[9:8] through 00, 01, 10, 11 | No clicks or pops at any flip or rate change. |
+
+- Also note by ear: whether the gate cuts off the start or the end of any note, whether the tremolo is deep enough (it dips by 12 dB), and whether either effect clicks.
+- Commit and push the `.bit` and the two reports as usual (`stage3c_gate_tremolo`). Also write the flash image (`vivado/stage3c_gate_tremolo.mcs`) so the home tests can use this build. It still has the 3a v2 distortion.
+- **Vivado risks** (Icarus can't check these):
+  - DSPs: expect about 18 (11 now, plus about 7: one each for the gate gain, the tremolo gain, and the two new `fx_bypass` blocks, and three small multiplies in `sine_lfo`). Vivado may put some of the small ones in LUTs instead. Well under the 90 available.
+  - No BRAM. No latches by design: every new register is clocked, and the combinational logic uses only continuous assignments.
+  - Timing: the new paths are short. The longest is probably the tremolo's gain sum (two 18-bit adds) feeding its multiply in the same clock. The worst path should stay `level_meter`'s (WNS +0.539 ns in 3a v2). Report WNS and WHS as usual.
+  - No new clock-domain crossings: everything new runs on the 100 MHz clock, and sw[4], sw[5], and sw[9:8] already go through the switch synchronizer.
+
 ## Testing locations
 
 | Where | Input | Purpose |
@@ -209,6 +235,8 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 - **Fallback:** Keep the switches working as a backup for the mouse.
 - **Effect bypass (Stage 3):** Each effect runs all the time and goes through its own `fx_bypass`, which crossfades dry to wet over 256 samples (5.8 ms). Fully dry is bit-exact. See `docs/decisions.md`, Nov 18.
 - **Distortion (Stage 3a, revised Nov 18):** 400 Hz one-pole high-pass, drive ×8 to ×64, cubic soft clip, an output level per drive (about +3 dB over clean at the lab input level; peaks −13.4 to −20.7 dBFS), then two one-pole low-pass filters at 5 kHz each.
+- **Noise gate (Stage 3b, Dec 2):** peak envelope follower (0.36 ms attack, 11.6 ms release). Opens at −50 dBFS; closes after the envelope stays below −56 dBFS for 46 ms. The gain fades up in 1.5 ms and down to silence in 93 ms. Fixed levels, measured after the input gain. Open is bit-exact.
+- **Tremolo (Stage 3c, Dec 2):** gain = 0.625 + 0.375 sin, so the volume swings from unity down to a quarter (−12 dB). Sine LFO at 1.5, 3, 5, or 8 Hz from a phase accumulator, so rate changes don't click. No depth control.
 - **Clocks (Stage 2):**
   - An MMCM makes MCLK = 22.579206 MHz from the 100 MHz board clock. SCLK = MCLK/8 and LRCK = MCLK/512, so Fs = 44,100.011 Hz.
   - MCLK leaves the chip through ODDRs.
@@ -218,17 +246,17 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 
 ## Controls and LEDs
 
-Current as of Stage 3a. Rows marked *(3b)* or *(3c)* are assigned but not built yet. Start every test with **all switches down** (bit-exact passthrough). Every effect fades in and out over 5.8 ms when its switch flips, so switching doesn't click.
+Current as of Stage 3c (`stage3c_gate_tremolo`). Start every test with **all switches down** (bit-exact passthrough). Every effect fades in and out over 5.8 ms when its switch flips, so switching doesn't click.
 
 | Control | Function |
 |---|---|
 | sw[1:0] | Input gain: `00` 0 dB (bypass), `01` +6 dB, `10` +12 dB, `11` +18 dB. Ramps over about 7 ms. |
 | sw[2] | Output limiter on (−1 dBFS ceiling). Off = bit-exact. |
 | sw[3] | Distortion on. |
-| sw[4] | Noise gate on. *(3b)* |
-| sw[5] | Tremolo on. *(3c)* |
+| sw[4] | Noise gate on. |
+| sw[5] | Tremolo on. |
 | sw[7:6] | Distortion drive: `00` ×8 (+18 dB), `01` ×16, `10` ×32, `11` ×64 (+36 dB). The output level drops as the drive rises, so all four sit near the clean level. Ramps over a few ms. |
-| sw[9:8] | Tremolo rate. *(3c)* |
+| sw[9:8] | Tremolo rate: `00` 1.5 Hz, `01` 3 Hz, `10` 5 Hz, `11` 8 Hz. Changes take effect smoothly. |
 | sw[15:10] | Unused. |
 | btnC | Reset the audio path. Output is silent for a moment, then passthrough resumes. |
 | btnU, btnL, btnR, btnD | Unused (not in the XDC yet). |
@@ -239,8 +267,8 @@ Current as of Stage 3a. Rows marked *(3b)* or *(3c)* are assigned but not built 
 | led[1] | Limiter is reducing gain (held on at least 100 ms). |
 | led[2] | Input gain saturated, i.e. clipping at full scale (held on at least 100 ms). |
 | led[3] | Distortion on. |
-| led[4] | Noise gate closed. *(3b)* |
-| led[5] | Blinks at the tremolo rate. *(3c)* |
+| led[4] | Noise gate on and closed (muting or fading out). Off while sw[4] is down. |
+| led[5] | Tremolo on: lit during the louder half of each cycle, so it blinks at the tremolo rate. Off while sw[5] is down. |
 | led[7:6] | Off. |
 | led[15:8] | Input level meter (before gain): led[8] −42 dBFS, led[9] −36, led[10] −30, led[11] −24, led[12] −18, led[13] −12, led[14] −6, led[15] −1 (near clipping). Updates every 46 ms. |
 
@@ -267,6 +295,7 @@ Finish and test each stage before moving to the next.
    - **3a:** `fx_bypass`, `distortion` (`stage3a_distortion`).
    - **3b:** `envelope_follower`, `noise_gate` (`stage3b_gate`).
    - **3c:** `sine_lfo`, `tremolo` (`stage3c_tremolo`).
+   - 3b and 3c are built and lab-tested together as one build, `stage3c_gate_tremolo` (decision Dec 2).
 4. **Waveform display:** `vga_timing`, `waveform_capture`, `waveform_render`.
 5. **Echo:** `delay_memory`, `echo`. This completes the core pedal.
 6. **Mouse control:** `ps2_mouse`, `cursor`, `settings_registers`, `ui_controls`, `param_smoother`, then `ui_render` and `font_rom` if time allows.
@@ -369,4 +398,10 @@ Record these in `docs/report-notes.md` throughout the project:
   - **No clipping:** the peaks run from −10.6 dBFS (×8) to −16.8 dBFS (×64).
   - **Toggle take:** no click at any sw[3] flip. There is one smooth 0.4 ms bend at 7.26 s, at the ×8 to ×16 step, at −47 dBFS against a −34 dBFS signal, and nothing like it in the steady takes. It may be the corner where the drive ramp starts. Logan can't hear it, so the ramp stays as is.
   - **By ear (Logan, Nov 20):** sounds much better in general, and ×8 is noticeable. The distortion is audible when it switches on, which is expected: the effect fades in over 5.8 ms. No tick heard.
-- Next step: put `stage3a_dist_v2` in the flash (`vivado/stage3a_dist_v2.mcs`, made by the lab build) and do the real-guitar test at home. Stage 3b waits for that.
+- **Stage 3a home test not done yet.** The real-guitar test of `stage3a_dist_v2` at home is still owed. On Dec 2 Logan chose to go ahead with 3b and 3c before it (see `docs/decisions.md`, Dec 2).
+- **Stages 3b and 3c (noise gate + tremolo), simulated, ready for the lab as one build, `stage3c_gate_tremolo` (Dec 2, 2026):**
+  - New modules: `envelope_follower`, `noise_gate`, `sine_lfo`, `tremolo`. `top` wires them as gain → gate → distortion → tremolo → limiter, each effect through its own `fx_bypass`. sw[4] gate, sw[5] tremolo, sw[9:8] rate, led[4] gate closed, led[5] tremolo blink.
+  - `tb_envelope_follower`, `tb_noise_gate`, `tb_sine_lfo`, and `tb_tremolo` pass. Measured: envelope attack 16 samples and release 512 samples (time constants, as designed); gate opens in 1 sample, reaches unity in 65 samples, holds exactly 2,048 samples, and fades to 0 in 4,096 samples with no step over 3 LSB; LFO rates within 0.001% and within 0.12% of a true sine; tremolo gain 0.250 to 1.000. The benches caught 13 of 14 broken RTL copies (the one missed only delays the gate's gain by one sample).
+  - `tb_top` (now 0.6 s of the clip, about 17 minutes) passes: all switches down bit-exact (11,023 + 1,998 frames); the 3a distortion and limiter phases unchanged; gate on through a reset with 50 silent frames: output 0 and led[4] on, then the gate opens, bit-exact (750 frames) and led[4] off; tremolo at 8 Hz: out/in 0.250 to 0.997, never outside 0.25 to 1, led[5] both lit and dark; tremolo off: bit-exact again after the fade (700 frames).
+  - All earlier unit benches still pass.
+- Next step: the `stage3c_gate_tremolo` lab test (see "Stage 3c lab test"), then real-guitar tests at home for 3a v2 and 3c.

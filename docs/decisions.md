@@ -13,6 +13,18 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-12-02: Stages 3b and 3c in one lab build, before the 3a home test
+- **Decision:**
+  - 3b (`envelope_follower`, `noise_gate`) and 3c (`sine_lfo`, `tremolo`) are built and lab-tested together as one build, `stage3c_gate_tremolo`. Each effect has its own `fx_bypass`, so if one misbehaves on the board its switch stays off and the other can still be tested.
+  - Work goes ahead before the real-guitar home test of `stage3a_dist_v2`. That test is still owed.
+  - Chain: input gain → noise gate → distortion → tremolo → limiter (unchanged from Nov 18).
+  - **Noise gate (sw[4], led[4] = gate on and closed):** peak envelope follower (attack 0.36 ms, release 11.6 ms time constants, shifts only). Opens at −50 dBFS, starts closing only after the envelope stays below −56 dBFS for 46 ms (2,048 samples). The gain fades up in 1.5 ms and down in 93 ms, linearly, from unity to fully muted. Open = bit-exact. The levels are fixed and measured at the gate input, after the input gain.
+  - **Tremolo (sw[5], sw[9:8] rate, led[5] lit during the LFO's louder half):** gain = 0.625 + 0.375 sin, so the volume swings between unity and a quarter (−12 dB). Rates 1.5, 3, 5, 8 Hz. The sine is a parabola with one correction step (within 0.12% of a true sine), from a 32-bit phase accumulator advanced once per sample, so rate changes don't click.
+  - No depth control, no gate threshold control, no other extra features.
+  - `tb_top` now uses 0.6 s of the reference clip (was 0.5 s) to fit the gate and tremolo phases. The `wav_to_hex.py` command in `CLAUDE.md` changed to match.
+- **Why:** Logan wants to build and lab-test both effects tonight, Dec 2, a week before the Dec 9 due date. The thresholds come from the reference clip at the lab input level (about 6 dB below the clip): its quiet first 0.7 s peaks at about −60 dBFS (envelope), the handling noise before the first note at about −42 to −52 dBFS, and the long note tail around 12–15 s stays above about −46 dBFS. The 93 ms fade-out and the hold keep note tails from being chopped.
+- **Replaces:** The separate 3b (`stage3b_gate`) and 3c (`stage3c_tremolo`) lab builds in "Stage 3 split into three lab builds" below. The schedule and the rest of the build order are unchanged.
+
 ### 2026-11-18: Stage 3a distortion revised after the first lab test
 - **Decision:**
   - **Drive range** moves up one step: sw[7:6] = 00 ×8, 01 ×16, 10 ×32, 11 ×64 (was ×4 to ×32). The drive is now Q8.10 so ×64 still fits an 18-bit multiplier input.
