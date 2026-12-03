@@ -27,6 +27,19 @@ Evidence for the final report on what the AI could and could not do. Add entries
   - Lab result (Dec 2): built with no RTL changes and met timing. Claude's DSP estimate (18) was right this time. The recordings matched the design: the gate cut the quiet first second by 20 dB (30 dB with ×64) with no chopped notes, and the tremolo measured 1.500 and 8.000 Hz with gain 0.626 ± 0.375 and 0.627 ± 0.371 against a design of 0.625 ± 0.375. No clicks were found in the toggle take.
   - Logan chose to skip ahead of the 3a v2 home test to fit the schedule, so this build goes to the lab before the earlier stage has a real-guitar result.
 
+- **2026-12-03, `vga_timing`, `waveform_capture`, `waveform_render` (Stage 4, simulation only):** All three modules passed their benches on the first run, and none needed an RTL fix. Logan wrote the design brief and asked Claude to push back before coding. Claude raised three points:
+  - **BRAM budget:** the brief's 1–2 BRAM18 can't hold two buffers of 640 columns × 4 values × 8 bits (40,960 bits against 36,864), so the real cost is 2 RAMB36.
+  - **Layout:** overlaying the traces would hide the ×64 output, about 12 rows tall, inside the input's band, so Claude proposed two panes.
+  - **Zoom:** the choice between applying it at capture or at render trades RAM for responsiveness.
+  
+  Logan chose panes and zoom at capture. To check the benches can fail, Claude ran them against 27 broken copies of the RTL (sync position, polarity, and length; frame length; pixel-enable rate; an off-by-one in the hysteresis; no hysteresis; swapping at any `frame_end`; freeze ignored; min carried over between columns; reversed zoom; no clamp; an off-by-one in the auto-trigger; pairing the output with the wrong input; settings not held; writing the shown buffer; no gap fill; column 0; center line; RAM word latched early; no blanking; no divider; outputs a stage late). 26 were caught. The 27th turned out to be equivalent to the original, which Claude worked out from why it passed.
+  - All the slips were in Claude's own test benches, all caught and fixed in the same session:
+    - Twice the `vga_timing` bench read its counters in the same time step that updated them (a race), and reported one `frame_end` too few.
+    - The capture bench's hysteresis test started with the trigger still armed from earlier random data, so the first swing above zero was a real trigger. The RTL was right.
+    - The display bench's first version ran out of clip, because it kept feeding samples while waiting for a buffer swap. Its bypass frame also landed in the quiet gap before the strum and showed flat lines. Claude saw that only by turning the frame into an image and looking at it.
+  - The display bench (the clip through the real chain and the display, saved as PNG) showed what a pixel-level bench can't: that the pictures look like an oscilloscope. Bypass panes identical, ×64 squared off, and the 3 Hz tremolo envelope visible at 0.93 s per screen.
+  - Adding the display made `tb_top` take 22 minutes instead of 17. All switches down is still bit-exact. Nothing in Stage 4 has been on hardware yet.
+
 ## Problems that needed several rounds of debugging
 
 _None yet._

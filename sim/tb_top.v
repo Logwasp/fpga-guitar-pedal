@@ -36,6 +36,9 @@
 //   U. sw[5] = 0: after the fade, bit-exact again, led[5] off.
 // led[4] and led[5] stay off while their effects are off (phases A to C), and
 // led[7:6] stay off throughout.
+// Display (Stage 4, sw[15:10] down throughout): the VGA syncs keep running
+// at 3,200 and 1,680,000 clocks per pulse. The display itself is checked by
+// its unit benches and tb_waveform_display.
 // Pin checks: MCLK = 512 and SCLK = 64 rising edges per LRCK period on both
 // rows, D/A and A/D pins identical, and the CS4344 setup/hold/LRCK timing.
 module tb_top;
@@ -65,16 +68,36 @@ module tb_top;
     wire ja_da_mclk, ja_da_lrck, ja_da_sclk, ja_da_sdin;
     wire ja_ad_mclk, ja_ad_lrck, ja_ad_sclk;
     reg  ja_ad_sdout = 1'bx;
+    wire [3:0] vgaRed, vgaGreen, vgaBlue;
+    wire Hsync, Vsync;
 
     top #(.HOLD_CYCLES(1000), .METER_WINDOW(256)) dut (
         .clk(clk), .sw(sw), .btnC(btnC), .led(led),
         .ja_da_mclk(ja_da_mclk), .ja_da_lrck(ja_da_lrck),
         .ja_da_sclk(ja_da_sclk), .ja_da_sdin(ja_da_sdin),
         .ja_ad_mclk(ja_ad_mclk), .ja_ad_lrck(ja_ad_lrck),
-        .ja_ad_sclk(ja_ad_sclk), .ja_ad_sdout(ja_ad_sdout)
+        .ja_ad_sclk(ja_ad_sclk), .ja_ad_sdout(ja_ad_sdout),
+        .vgaRed(vgaRed), .vgaGreen(vgaGreen), .vgaBlue(vgaBlue),
+        .Hsync(Hsync), .Vsync(Vsync)
     );
 
     always #5 clk = ~clk;
+
+    // VGA syncs: count falling edges and check their spacing in clocks.
+    integer n_hs = 0, n_vs = 0, vga_bad = 0, vga_cyc = 0, hs_at = -1, vs_at = -1;
+    reg hs_d = 1'b1, vs_d = 1'b1;
+    always @(posedge clk) begin
+        vga_cyc = vga_cyc + 1;
+        if (hs_d && !Hsync) begin
+            if (hs_at >= 0 && vga_cyc - hs_at != 3200) vga_bad = vga_bad + 1;
+            hs_at = vga_cyc; n_hs = n_hs + 1;
+        end
+        if (vs_d && !Vsync) begin
+            if (vs_at >= 0 && vga_cyc - vs_at != 1680000) vga_bad = vga_bad + 1;
+            vs_at = vga_cyc; n_vs = n_vs + 1;
+        end
+        hs_d <= Hsync; vs_d <= Vsync;
+    end
 
     integer errors = 0;
     reg [23:0] clip [0:NCLIP-1];
@@ -456,6 +479,8 @@ module tb_top;
         if (led[5] !== 1'b0) begin $display("FAIL: led[5] on with the tremolo off"); errors = errors + 1; end
 
         if (seen_mid_led) begin $display("FAIL: led[7:6] not off"); errors = errors + 1; end
+        $display("VGA: %0d hsync and %0d vsync pulses, %0d with the wrong period", n_hs, n_vs, vga_bad);
+        if (n_hs < 1000 || n_vs < 10 || vga_bad != 0) begin $display("FAIL: VGA syncs"); errors = errors + 1; end
         if (led[0] !== 1'b1) begin $display("FAIL: lock LED off"); errors = errors + 1; end
 
         errors = errors + mismatches;

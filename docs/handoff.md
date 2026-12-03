@@ -1,6 +1,6 @@
 # FPGA Guitar Pedal: Project Handoff
 
-Last updated: Dec 2, 2026. Due: Dec 9, 2026.
+Last updated: Dec 3, 2026. Due: Dec 9, 2026.
 
 Use this as the source of truth for every build session. Update it when a decision changes, and log the change in `docs/decisions.md`.
 
@@ -142,6 +142,43 @@ This build adds the noise gate (3b) and the tremolo (3c) together. Each has its 
   - Timing: the new paths are short. The longest is probably the tremolo's gain sum (two 18-bit adds) feeding its multiply in the same clock. The worst path should stay `level_meter`'s (WNS +0.539 ns in 3a v2). Report WNS and WHS as usual.
   - No new clock-domain crossings: everything new runs on the 100 MHz clock, and sw[4], sw[5], and sw[9:8] already go through the switch synchronizer.
 
+### Stage 4 lab test (`stage4_waveform`)
+
+This build adds the VGA waveform display. The audio path is unchanged (all switches down is still bit-exact in simulation).
+
+- Same lab steps and audio setup as before. Use `set argv stage4_waveform`. `build_stage.tcl` links the three new `rtl/` files (`vga_timing.v`, `waveform_capture.v`, `waveform_render.v`) on its own. Also write the flash image (`vivado/stage4_waveform.mcs`). It has every effect so far, so it can replace the 3c image for the owed home tests.
+- **Before programming:** connect a VGA monitor to the Basys 3's VGA port and set the monitor's input to VGA. The Pmod setup is unchanged.
+- **First check, all switches down:** led[0] on, and the monitor shows a picture. If the monitor reads out the mode, it should say 640x480 at about 60 Hz (59.5). If it says "out of range" or "no signal", report that. The fallback is a true 25.175 MHz pixel clock from the MMCM.
+- **What the screen should show** (sw[1:0] down so the input gain stays at 0 dB; sw[15] unused). Images of what the screen should look like, made in simulation from the reference clip at the lab level, are in `sim/build/frame_*.png` on the Mac (see "Display images" under Current status):
+
+| Switches | Screen |
+|---|---|
+| all down, clip not playing | Two flat lines on the center lines, maybe with a row or two of noise. The picture still refreshes about every 100 ms (auto-trigger). |
+| all down, clip playing | Green on top, yellow below, **the same shape** (bypass). At ×1 the strummed part fills about a quarter of each pane's height. The picture holds steady on the zero crossing. |
+| sw[11:10] = `01`, `10`, `11` | Traces 2, 4, 8 times taller. Loud peaks flatten at the top and bottom of each pane (clamp), never wrap around. The change shows within about a second. |
+| sw[13:12] = `01`, `10`, `11` | More time across the screen: 58 ms, 232 ms, 0.93 s. At `11` you see the strumming envelope as a filled band, and the picture updates about once a second. |
+| sw[14] | The picture freezes. Switching zoom or time scale while frozen changes nothing until sw[14] goes back down. |
+| sw[3], sw[7:6] = `11` (×64) | The output (yellow) is small at ×1 (about a tenth of the pane height) with squared-off tops. With sw[11:10] = `10` (×4) it shows clear square-ish waves while the input clamps flat. |
+| sw[5] with sw[13:12] = `11` | The output envelope pumps at the tremolo rate: about 1.4 swells across the screen at 1.5 Hz (sw[9:8] = `00`), 7.4 at 8 Hz (`11`). The input envelope doesn't pump. |
+| sw[4] with sw[11:10] = `11` | Between phrases the input shows noise and the output is flat (the gate is closed). |
+
+- **Recordings** (Scarlett knobs at the **same positions as the 3a and 3c sessions**, headphone about 3 o'clock, Input 2 gain about 2 o'clock, and don't touch them between takes; GarageBand Auto Normalize **off**; the monitor connected and showing the display the whole time). Record the whole reference clip, about 21 s each:
+
+| File | Switches | Listen and look for |
+|---|---|---|
+| `reports/audio/stage4_bypass.wav` | all down | Same as before. **Checks the three dips in `stage3c_bypass.wav`** (at about 3.3, 4.1, and 9.6 s). If you hear a level drop, note when. Before recording, wiggle the 3.5 mm plugs and the TS plug gently while the clip plays and note whether that makes the level jump. |
+| `reports/audio/stage4_x64.wav` | sw[3], sw[7:6] | Same as `stage3c_x64_nogate.wav`. Shows the display didn't change the audio. |
+
+- Also note by ear: any new whine or buzz with the monitor connected. The VGA logic switches at 25 MHz, and its frame rate is 59.5 Hz, close to mains hum. The analysis will check 59.5 Hz and its harmonics against the 3c takes.
+- Commit and push the `.bit` and the two reports as usual (`stage4_waveform`). Photos of the screen (a phone picture is fine) are useful for the report. Send them, or note what the screen showed.
+- **Vivado risks** (Icarus can't check these):
+  - **BRAM inference:** expect **2 Block RAM tiles** (RAMB36). The utilization report showed 0 until now. If it shows 0 BRAM and the LUT count jumps by more than about 1,000, or a "LUT as Memory" line appears, the RAM fell back to LUTRAM. It's marked `ram_style = "block"` with a synchronous read, so that shouldn't happen. Report it if it does.
+  - **DSPs:** unchanged at 18. The display uses only shifts and compares.
+  - **Expected utilization:** about +300 to 500 LUTs and +300 registers over 3c (1,474 LUTs, 1,297 registers), so roughly 1,800–2,000 LUTs and 1,600 registers. 0 latches.
+  - **Timing:** everything new runs on the 100 MHz clock with a register on each side of each step. The longest new paths are probably the render's color decision (a subtract, four 8-bit compares, and a priority mux, from registers to the output registers) and the capture's scaling (a 24-bit variable shift and clamp). Both are short, so the worst path should still be `level_meter` (WNS +0.585 ns in 3c). Report WNS and WHS as usual.
+  - **New output pins:** 14 VGA pins (G19, H19, J19, N19; J17, H17, G17, D17; N18, L18, K18, J18; P19, R19), all LVCMOS33, cross-checked against Digilent's `Basys-3-Master.xdc`. They have no output delay constraints (they change at most every 40 ns and drive the board's resistor DAC), so `check_timing` may list them as unconstrained outputs, like the I2S pins. That's expected.
+  - No new clock-domain crossings: sw[14:10] already go through the switch synchronizer, and everything new runs on the 100 MHz clock.
+
 ## Testing locations
 
 | Where | Input | Purpose |
@@ -180,7 +217,9 @@ This build adds the noise gate (3b) and the tremolo (3c) together. Each has its 
 - The Mac, Scarlett, and wired headphones can be brought to the lab
 - The Mac can connect to the Basys 3 and Scarlett at the same time, using an adapter or hub if needed.
 
-**Optional, only for stretch goals:** Wired USB mouse, VGA monitor and cable.
+**Needed for Stage 4 (lab):** a VGA monitor and VGA cable. A monitor that also shows its input mode (resolution and refresh rate) helps.
+
+**Optional, only for stretch goals:** Wired USB mouse.
 
 ## Audio setup (home, real guitar)
 
@@ -230,7 +269,7 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 - **Channels:** Process the left input only, then copy the result to both outputs. Direct Monitor sums the Scarlett's input to mono.
 - **Effect order:** Fixed order. Each effect can be bypassed.
 - **Controls:** Slide switches turn effects on and off. An optional mouse adjusts values.
-- **Display:** The VGA waveform uses small dual-port RAM buffers rather than a full framebuffer.
+- **Display (Stage 4, Dec 3):** VGA 640x480, all on the 100 MHz clock with a 25 MHz pixel enable (59.52 Hz refresh instead of 60; fallback is a 25.175 MHz MMCM output). Two panes: the input before `input_gain` (green, top) and the final output (yellow, bottom). 640 columns of min/max per trace, double buffered in 2 RAMB36 and swapped only in vertical blanking. Rising zero-crossing trigger on the input with hysteresis (arms below −54 dBFS), auto-trigger after 100 ms. Zoom (×1–×8, shifts, clamped at the pane edge) is applied at capture. No framebuffer, no DSPs. See `docs/decisions.md`, Dec 3.
 - **Mouse goal:** An XY pad is the realistic target. A basic control panel is a bonus.
 - **Fallback:** Keep the switches working as a backup for the mouse.
 - **Effect bypass (Stage 3):** Each effect runs all the time and goes through its own `fx_bypass`, which crossfades dry to wet over 256 samples (5.8 ms). Fully dry is bit-exact. See `docs/decisions.md`, Nov 18.
@@ -246,7 +285,7 @@ Pmod line out -> 3.5mm stereo to dual 1/4" TS cable -> Scarlett Input 2 (one TS 
 
 ## Controls and LEDs
 
-Current as of Stage 3c (`stage3c_gate_tremolo`). Start every test with **all switches down** (bit-exact passthrough). Every effect fades in and out over 5.8 ms when its switch flips, so switching doesn't click.
+Current as of Stage 4 (`stage4_waveform`). Start every test with **all switches down** (bit-exact passthrough). Every effect fades in and out over 5.8 ms when its switch flips, so switching doesn't click.
 
 | Control | Function |
 |---|---|
@@ -257,7 +296,10 @@ Current as of Stage 3c (`stage3c_gate_tremolo`). Start every test with **all swi
 | sw[5] | Tremolo on. |
 | sw[7:6] | Distortion drive: `00` ×8 (+18 dB), `01` ×16, `10` ×32, `11` ×64 (+36 dB). The output level drops as the drive rises, so all four sit near the clean level. Ramps over a few ms. |
 | sw[9:8] | Tremolo rate: `00` 1.5 Hz, `01` 3 Hz, `10` 5 Hz, `11` 8 Hz. Changes take effect smoothly. |
-| sw[15:10] | Unused. |
+| sw[11:10] | Display zoom: `00` ×1, `01` ×2, `10` ×4, `11` ×8. Takes effect from the next capture. |
+| sw[13:12] | Display time scale: `00` 1, `01` 4, `10` 16, `11` 64 samples per column (14.5 ms, 58 ms, 232 ms, 0.93 s across the screen). Takes effect from the next capture. |
+| sw[14] | Freeze the display. |
+| sw[15] | Unused. |
 | btnC | Reset the audio path. Output is silent for a moment, then passthrough resumes. |
 | btnU, btnL, btnR, btnD | Unused (not in the XDC yet). |
 
@@ -271,6 +313,8 @@ Current as of Stage 3c (`stage3c_gate_tremolo`). Start every test with **all swi
 | led[5] | Tremolo on: lit during the louder half of each cycle, so it blinks at the tremolo rate. Off while sw[5] is down. |
 | led[7:6] | Off. |
 | led[15:8] | Input level meter (before gain): led[8] −42 dBFS, led[9] −36, led[10] −30, led[11] −24, led[12] −18, led[13] −12, led[14] −6, led[15] −1 (near clipping). Updates every 46 ms. |
+
+VGA screen (640x480, 59.5 Hz): the top half shows the input (before the input gain) in green, and the bottom half shows the output in yellow. Each half has a dim center line at zero, with a gray border around both. The display never changes the audio.
 
 Planned signal chain:
 
@@ -413,4 +457,17 @@ Record these in `docs/report-notes.md` throughout the project:
   - **Toggle take:** the tremolo comes and goes as switched (on from 5.95 s, off at about 7.2–8.3 and 9.4–11.0 s), and the gate mutes the noise before the first note from about 1.5 s. A click detector (second difference against the clean takes) flagged nothing. While the gate is open its on/off flips are bit-exact and can't be seen in the audio.
   - **Unexplained dips in the bypass take:** `stage3c_bypass.wav` has three dips of 6 to 8 dB (3.30–3.50 s, 4.10–4.40 s, 9.60–9.95 s). Each drops within 5–10 ms with a small step, then recovers over about 150–250 ms. No other take tonight has them, and neither do the Stage 2, 3a, and 3a v2 bypass takes. The gate take, the same build with the gate open, tracks the reference within 1 dB there. With all switches down the design is bit-exact in simulation, and the shape looks more like an intermittent analog contact (cable or jack) than anything in the FPGA. But this is not proven. Re-record a bypass take next session.
   - **By ear (Logan, Dec 2):** "it sounded good." No specific problems reported.
-- Next step: real-guitar tests at home for 3a v2 and 3c (flash image `vivado/stage3c_gate_tremolo.mcs`). Re-record a bypass take at the next lab session to check for the dips.
+- **Stage 4 started before the 3a v2 and 3c home tests (Dec 3).** Logan chose to go ahead. The 3c lab build passed by ear and in the recording analysis (see `docs/decisions.md`, Dec 3).
+- **Stage 4 (waveform display), simulated, ready for the lab as `stage4_waveform` (Dec 3, 2026):**
+  - New modules: `vga_timing`, `waveform_capture`, `waveform_render`. `top` taps `in_data` and `lim_data` and drives the 14 VGA pins. sw[11:10] zoom, sw[13:12] time scale, sw[14] freeze. Design in `docs/decisions.md`, Dec 3.
+  - `tb_vga_timing` passes: for three frames, measured in clocks, pix_en every 4 clocks, hsync low for 384 of every 3,200 clocks starting at x = 656, vsync low for 6,400 of every 1,680,000 starting at line 490, both idle high, 307,200 active pixels per frame, and one `frame_end` per frame at (0, 480).
+  - `tb_waveform_capture` passes: trigger on the first sample ≥ 0 after arming; 3,000 samples swinging from exactly −16,384 to +16,384 don't retrigger; auto-trigger on exactly the 4,410th sample, in silence and in small noise; all 640 columns' min/max match a reference at 1, 4, 16, and 64 samples per column with ×1 to ×8 zoom, including ± full scale and the clamp edges; zoom and time-scale changes mid-capture are ignored; no swap during a capture or before `frame_end`; freeze drops captures and keeps the picture.
+  - `tb_waveform_render` passes: every pixel of a full frame matches a reference model (gap fill, clamp rows, column 0, borders, center lines, black in blanking), and the syncs and colors stay aligned.
+  - The benches caught all 26 deliberately broken RTL copies. One more mutation (taking the sync from the input register at stage 3 instead of stage 2) turned out to be equivalent, because `vga_timing` holds it for the whole pixel, so it isn't counted.
+  - `tb_waveform_display` passes. It runs 1.1 s of the strummed part of the reference clip (from 15.4 s, at −6 dB like the lab input) through the real chain and the display, and writes four frames:
+    - Bypass: the output pane matches the input pane pixel for pixel.
+    - ×64 at ×1 and ×4: the output stays within its ceiling, and the input clamps at ×4.
+    - Tremolo at 3 Hz and 64 samples per column: the output's span swings from 0.23 to 1.00 of the input's.
+  - **Display images:** run `tb_waveform_display` (see `CLAUDE.md`), then `python3 scripts/frame_to_png.py sim/build/frame_<name>.txt sim/build/frame_<name>.png` for `bypass`, `dist_x1`, `dist_x4`, and `trem_t64`. They're in `sim/build/` (not committed).
+  - All earlier unit benches still pass, and `tb_top` (all switches down bit-exact, plus every 3a and 3c phase) passes with the display in `top`. It also checks that the VGA syncs keep their periods.
+- Next step: the `stage4_waveform` lab build and test (see "Stage 4 lab test"), including a new bypass take to check for the 3c dips. The real-guitar home tests of 3a v2 and 3c (now with the Stage 4 flash image) are still owed.

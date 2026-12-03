@@ -13,6 +13,28 @@ Newest entries at the top. Each entry records what was decided, why, and what it
 
 ---
 
+### 2026-12-03: Start Stage 4 before the 3a v2 and 3c home tests
+- **Decision:** Stage 4 (waveform display) starts now. The real-guitar home tests of `stage3a_dist_v2` and `stage3c_gate_tremolo` are still owed.
+- **Why:** The 3c lab build passed by ear ("it sounded good") and by the recording analysis (gate and tremolo matched the design; no clicks). With the project due Dec 9, Logan chose to keep building. Stage 4 doesn't change the audio path (all switches down stays bit-exact), so the home tests still cover the same audio. The `stage4_waveform` flash image can serve for them.
+- **Replaces:** The rule in `CLAUDE.md` and the handoff to finish each stage, including its home test, before starting the next. This is an exception, like Dec 2's.
+
+### 2026-12-03: Stage 4 waveform display design
+- **Decision:**
+  - **Clocking:** no new clock domain. All VGA logic runs on the 100 MHz clock with a 25 MHz pixel enable (one clock in four), and the VGA outputs are registered. 640x480 timing on 800 x 525 totals: H 640/16/96/48, V 480/10/2/33, both syncs active low. At 25.000 MHz instead of 25.175 MHz, the line rate is 31.25 kHz and the frame rate 59.52 Hz, which monitors normally accept. **Fallback** if a monitor refuses it: a 25.175 MHz MMCM output (a second MMCM, or a second output of the audio one, if its VCO allows), with the VGA logic moved to that clock and the capture RAM read on it.
+  - **Modules:** `vga_timing` (counters, syncs, active, x, y, a `frame_end` pulse at the start of vertical blanking), `waveform_capture` (trigger, min/max per column, the double-buffered RAM), `waveform_render` (draws the traces).
+  - **What's captured:** the input before `input_gain` (`in_data`) and the final output (`lim_data`), paired by their valid strobes. The input is latched on `in_valid`, and each `lim_valid` pairs the output with it (the chain takes at most 39 clocks; samples are 2,267 apart).
+  - **Layout: two panes, not one overlaid center line** (Logan's choice after Claude's pushback). The input is green in the top 240 rows (center row 120) and the output is yellow in the bottom 240 rows (center row 360). Gray border around the screen and between the panes, dim gray center lines. Overlaid, the ×64 output (about 12 rows tall at ×1) would sit inside the input's band and be hidden.
+  - **Scale:** each sample is shifted right by 16 − zoom and clamped to ±118 rows, so the trace stops at the pane edge instead of wrapping. At ×1, full scale would be 128 rows, so samples above 0.92 of full scale clamp.
+  - **Zoom at capture** (Logan's choice): sw[11:10] picks ×1, ×2, ×4, ×8 (shifts only). A zoom change shows from the next capture on (up to about 1 s at the slowest time scale), and it doesn't rescale a frozen picture.
+  - **Time scale:** sw[13:12] picks 1, 4, 16, or 64 samples per column (14.5 ms, 58 ms, 232 ms, 0.93 s across the screen). Each column stores the min and max of both traces, so the long settings show the envelope. Time scale and zoom are held for the whole capture.
+  - **Trigger:** rising zero crossing of the input with hysteresis. It arms below −16,384 (−54.2 dBFS) and fires on the next sample at or above 0. If there's no trigger for 4,410 samples (100 ms), a capture starts anyway.
+  - **Buffers:** 2 x 640 columns of {in max, in min, out max, out min}, 8 bits each, in one block RAM addressed {buffer, column} (2,048 x 32). A capture writes the back buffer. Once finished, it waits for `frame_end` and then swaps, so a frame never mixes two captures.
+  - **Freeze (sw[14]):** finished captures are dropped instead of swapped, so the picture stays as it is. sw[15] stays unused.
+  - **Drawing:** each column fills from its min to its max, and on to the previous column's span (lo = min(min, prev max), hi = max(max, prev min)), so the trace has no gaps.
+  - **Budget:** 0 new DSPs. **2 RAMB36** (2 of 50 BRAM tiles), not the 1–2 BRAM18 first aimed for. The data is 2 x 640 x 4 x 8 = 40,960 bits, more than 2 BRAM18 (36,864), and a 2,048-deep x 32 RAM maps to two RAMB36. The RAM has a synchronous read and `ram_style = "block"`, so it shouldn't fall back to LUTRAM. Echo (Stage 5) keeps 48 tiles, enough for about 1.5 s at 24 bits.
+- **Why:** One clock domain means no new crossings and nothing new for the timing constraints. Min/max columns let one 640-column buffer show anything from a single cycle to almost a second. Double buffering with the swap in blanking avoids tearing. The panes and zoom-at-capture choices are explained above.
+- **Replaces:** "The VGA waveform uses small dual-port RAM buffers" in the initial design decisions now has these details. sw[15:10] were unused.
+
 ### 2026-12-02: Stages 3b and 3c in one lab build, before the 3a home test
 - **Decision:**
   - 3b (`envelope_follower`, `noise_gate`) and 3c (`sine_lfo`, `tremolo`) are built and lab-tested together as one build, `stage3c_gate_tremolo`. Each effect has its own `fx_bypass`, so if one misbehaves on the board its switch stays off and the other can still be tested.

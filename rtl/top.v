@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// Stage 3c: passthrough, noise gate, distortion, and tremolo, through the
-// Pmod I2S2 on JA. (3b and 3c are built and tested together.)
+// Stage 4: passthrough, noise gate, distortion, and tremolo, through the
+// Pmod I2S2 on JA, plus a VGA waveform display of the input and output.
 //
 // Signal path (left input only, copied to both outputs):
 //   i2s_rx (MCLK) -> cdc_sample -> input_gain -> noise_gate -> distortion
@@ -9,6 +9,11 @@
 // Each effect runs all the time and goes through its own fx_bypass.
 // Output frame n+1 carries input frame n's left sample (fixed one-frame delay).
 // With all switches down the output is bit-exact.
+//
+// Display (all on the 100 MHz clock, 25 MHz pixel enable, 640x480 at 59.5 Hz):
+//   vga_timing -> waveform_render -> VGA pins, reading waveform_capture's
+//   double-buffered RAM. The capture only taps in_data (before input_gain)
+//   and lim_data (the final output); it doesn't change the audio path.
 //
 // Controls:
 //   sw[1:0]  input gain: 00 = 0 dB (bypass), 01 = +6, 10 = +12, 11 = +18 dB
@@ -18,7 +23,11 @@
 //   sw[5]    tremolo on (5.8 ms crossfade)
 //   sw[7:6]  distortion drive: 00 = x8, 01 = x16, 10 = x32, 11 = x64
 //   sw[9:8]  tremolo rate: 00 = 1.5 Hz, 01 = 3 Hz, 10 = 5 Hz, 11 = 8 Hz
-//   sw[15:10] unused
+//   sw[11:10] display zoom: 00 = x1, 01 = x2, 10 = x4, 11 = x8
+//   sw[13:12] display time scale: 1, 4, 16, 64 samples per column
+//             (14.5 ms, 58 ms, 232 ms, 0.93 s across the screen)
+//   sw[14]    freeze the display
+//   sw[15]    unused
 //   btnC     reset the audio path (clocks restart)
 // LEDs:
 //   led[0]     MMCM locked
@@ -46,7 +55,13 @@ module top #(
     output wire        ja_ad_mclk,   // JA7
     output wire        ja_ad_lrck,   // JA8
     output wire        ja_ad_sclk,   // JA9
-    input  wire        ja_ad_sdout   // JA10
+    input  wire        ja_ad_sdout,  // JA10
+    // VGA connector
+    output wire [3:0]  vgaRed,
+    output wire [3:0]  vgaGreen,
+    output wire [3:0]  vgaBlue,
+    output wire        Hsync,
+    output wire        Vsync
 );
 
     // ---------------- 100 MHz domain inputs ----------------
@@ -198,6 +213,33 @@ module top #(
     i2s_tx tx (
         .mclk(mclk), .rst(rst_mclk), .sclk_fall(sclk_fall), .lrck(lrck),
         .left(out_data), .right(out_data), .sdin(ja_da_sdin), .frame_start()
+    );
+
+    // ---------------- Waveform display (100 MHz) ----------------
+    wire       pix_en, vga_active, vga_hs, vga_vs, frame_end;
+    wire [9:0] vga_x, vga_y, wave_addr;
+    wire [31:0] wave_data;
+
+    vga_timing vga (
+        .clk(clk), .pix_en(pix_en), .x(vga_x), .y(vga_y), .active(vga_active),
+        .hsync(vga_hs), .vsync(vga_vs), .frame_end(frame_end)
+    );
+
+    waveform_capture capture (
+        .clk(clk), .rst(rst_sys),
+        .in_valid(in_valid), .in_data(in_data),
+        .out_valid(lim_valid), .out_data(lim_data),
+        .zoom_sel(sw_sync[11:10]), .time_sel(sw_sync[13:12]), .freeze(sw_sync[14]),
+        .frame_end(frame_end), .rd_addr(wave_addr), .rd_data(wave_data),
+        .front(), .capturing()
+    );
+
+    waveform_render render (
+        .clk(clk), .pix_en(pix_en), .x(vga_x), .y(vga_y), .active(vga_active),
+        .hsync_in(vga_hs), .vsync_in(vga_vs),
+        .rd_addr(wave_addr), .rd_data(wave_data),
+        .vga_r(vgaRed), .vga_g(vgaGreen), .vga_b(vgaBlue),
+        .hsync(Hsync), .vsync(Vsync), .de()
     );
 
     // ---------------- LEDs ----------------

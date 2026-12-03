@@ -61,6 +61,27 @@ set_property -dict { PACKAGE_PIN K2   IOSTANDARD LVCMOS33 } [get_ports ja_ad_lrc
 set_property -dict { PACKAGE_PIN H2   IOSTANDARD LVCMOS33 } [get_ports ja_ad_sclk];  #JA9  A/D SCLK
 set_property -dict { PACKAGE_PIN G3   IOSTANDARD LVCMOS33 } [get_ports ja_ad_sdout]; #JA10 A/D SDOUT
 
+## VGA connector (Stage 4), from Basys-3-Master.xdc. 4 bits per color,
+## bit 0 first. The outputs come straight from registers in waveform_render.
+set_property -dict { PACKAGE_PIN G19  IOSTANDARD LVCMOS33 } [get_ports {vgaRed[0]}]
+set_property -dict { PACKAGE_PIN H19  IOSTANDARD LVCMOS33 } [get_ports {vgaRed[1]}]
+set_property -dict { PACKAGE_PIN J19  IOSTANDARD LVCMOS33 } [get_ports {vgaRed[2]}]
+set_property -dict { PACKAGE_PIN N19  IOSTANDARD LVCMOS33 } [get_ports {vgaRed[3]}]
+set_property -dict { PACKAGE_PIN N18  IOSTANDARD LVCMOS33 } [get_ports {vgaBlue[0]}]
+set_property -dict { PACKAGE_PIN L18  IOSTANDARD LVCMOS33 } [get_ports {vgaBlue[1]}]
+set_property -dict { PACKAGE_PIN K18  IOSTANDARD LVCMOS33 } [get_ports {vgaBlue[2]}]
+set_property -dict { PACKAGE_PIN J18  IOSTANDARD LVCMOS33 } [get_ports {vgaBlue[3]}]
+set_property -dict { PACKAGE_PIN J17  IOSTANDARD LVCMOS33 } [get_ports {vgaGreen[0]}]
+set_property -dict { PACKAGE_PIN H17  IOSTANDARD LVCMOS33 } [get_ports {vgaGreen[1]}]
+set_property -dict { PACKAGE_PIN G17  IOSTANDARD LVCMOS33 } [get_ports {vgaGreen[2]}]
+set_property -dict { PACKAGE_PIN D17  IOSTANDARD LVCMOS33 } [get_ports {vgaGreen[3]}]
+set_property -dict { PACKAGE_PIN P19  IOSTANDARD LVCMOS33 } [get_ports Hsync]
+set_property -dict { PACKAGE_PIN R19  IOSTANDARD LVCMOS33 } [get_ports Vsync]
+
+## The VGA pins change at most every 40 ns (25 MHz pixel rate) and drive a
+## resistor DAC and an analog monitor, so they have no output delay
+## constraints, like the I2S pins.
+
 ## Clock domains
 ## The MMCM makes MCLK (22.5792 MHz) from sys_clk_pin. Vivado derives that
 ## clock automatically. Every crossing between the two goes through a
