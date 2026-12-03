@@ -55,7 +55,7 @@ simulate with Icarus                                               copy .bit + r
 
 Run these in the Vivado Tcl console (Window > Tcl Console) from the repo folder. Use forward slashes in paths, even on Windows.
 
-1. `git pull` (or download the ZIP) to get the latest repo.
+1. `git pull` (or download the ZIP) to get the latest repo. **Check that the stage's new `rtl/` files are there** before building (the stage's lab test section names them). If they're missing, the Mac's commit hasn't been pushed yet.
 2. **Create the project** (first time, or to start fresh):
    ```tcl
    cd C:/path/to/fpga-guitar-pedal
@@ -172,6 +172,7 @@ This build adds the VGA waveform display. The audio path is unchanged (all switc
 - Also note by ear: any new whine or buzz with the monitor connected. The VGA logic switches at 25 MHz, and its frame rate is 59.5 Hz, close to mains hum. The analysis will check 59.5 Hz and its harmonics against the 3c takes.
 - Commit and push the `.bit` and the two reports as usual (`stage4_waveform`). Photos of the screen (a phone picture is fine) are useful for the report. Send them, or note what the screen showed.
 - **Vivado risks** (Icarus can't check these):
+  - **Right code:** expect **Bonded IOB = 50** (36 in 3c, plus the 14 VGA pins). If the report matches 3c exactly (1,474 LUTs, 1,297 registers, 36 IOBs), the build used old code; the first `stage4_waveform` build on Dec 3 did (see `docs/report-notes.md`).
   - **BRAM inference:** expect **2 Block RAM tiles** (RAMB36). The utilization report showed 0 until now. If it shows 0 BRAM and the LUT count jumps by more than about 1,000, or a "LUT as Memory" line appears, the RAM fell back to LUTRAM. It's marked `ram_style = "block"` with a synchronous read, so that shouldn't happen. Report it if it does.
   - **DSPs:** unchanged at 18. The display uses only shifts and compares.
   - **Expected utilization:** about +300 to 500 LUTs and +300 registers over 3c (1,474 LUTs, 1,297 registers), so roughly 1,800–2,000 LUTs and 1,600 registers. 0 latches.
